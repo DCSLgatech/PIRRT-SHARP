@@ -16,6 +16,8 @@ Sampling: Uniform, rejection sampling with local and goal bias
 Obstacle detection: This implementation uses only cuboid type obstacles. This geometry is exploited for obstacle detection
 Nearest Neighbor: Using FLANN-radius search
 
+Following two replanning modules are executed after a batch of samples is added
+
 Policy improvement:Iterates over all the vertices in the 'promising vertices list'
 For each vertex, loop over its neighbor is executed to search for a better parent vertex, that would lead to lower
 cost to come. If such a parent, different from the current parent is found, then the vertex is added to the children
