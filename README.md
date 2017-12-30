@@ -14,6 +14,7 @@ Brief Overiew of PI-RRT# algorithm implementation: Algorithm starts from goal ve
 
 Sampling: Uniform, rejection sampling with local and goal bias
 Obstacle detection: This implementation uses only cuboid type obstacles. This geometry is exploited for obstacle detection
+
 Nearest Neighbor: Using FLANN-radius search
 
 Following two replanning modules are executed after a batch of samples is added
