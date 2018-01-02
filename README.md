@@ -13,6 +13,7 @@ Visualize the path by running the python plotpath.py file
 Brief Overiew of PI-RRT# algorithm implementation: Algorithm starts from goal vertex and reaches initial vertex
 
 Sampling: Uniform, rejection sampling with local and goal bias
+
 Obstacle detection: This implementation uses only cuboid type obstacles. This geometry is exploited for obstacle detection
 
 Nearest Neighbor: Using FLANN-radius search
