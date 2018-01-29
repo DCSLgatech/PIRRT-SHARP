@@ -438,55 +438,13 @@ public:
 		return(collision);
 	}
 
-	// check for obstacles between given two points
-	bool obstacleFree(vec_float xInit_state,vec_float xFinal_state,MPP mpp_data,float num_step)
-	{
-		bool no_collision=true;
-		vec_float edir=subVector(xFinal_state,xInit_state,DIM_STATE);
-		float dist=Norm(edir);
-		edir=mulVector(edir,1/dist);
-		float step_size=dist/num_step;
-		vec_float x_curr(DIM_STATE,0);
-		for(int k=1;k<num_step;k++)
-		{
-			for(int i=0;i<DIM_STATE;i++)
-			{
-				x_curr[i]=k*step_size*edir[i]+xInit_state[i];
-			}
-			if(Algorithm:: onObstacle(x_curr,mpp_data))
-			{
-				no_collision=false;
-				return no_collision;
-			}
-		}
-		return no_collision;
-	}
-
-	/*Steer functtion */
-	vec_float Steer(vec_float xFrom_state,vec_float xTo_state,float steer_length,int dim_state)
-	{
-		vec_float xSteered;
-		vec_float edir=subVector(xFrom_state,xTo_state,dim_state);
-		float dist=Norm(edir);
-		if(dist<=steer_length)
-		{
-			xSteered=xFrom_state;
-		}
-		else
-		{
-			edir=mulVector(edir,1/dist);
-			xSteered=mulVector(edir,steer_length);
-			xSteered=addVector(xSteered,xTo_state,dim_state);
-		}
-		return(xSteered);
-	}
-
-
 	RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	{
 		//---------Initialize RRG------------
 		Vertex xGoal;
-		xGoal=Algorithm :: Initialize(mpp_data.xGoal_state);
+		xGoal.parent_id=0;
+		xGoal.gpu_children_size=0;
+		xGoal.gpu_outgoing_edges_size=0;
 		xGoal.c2g_value=0;
 		xGoal.h_value=computeCost(mpp_data.xGoal_state,mpp_data.xInit_state,DIM_STATE);
 		//rrg_data=Algorithm :: addVertex(xGoal,rrg_data);
@@ -505,14 +463,14 @@ public:
 		vec_float xRandom_state (DIM_STATE,0.);
 
 		int xNearest_id,local_state_random,local_state_id,no_neighbors,xNear_id,xNew_id,xHead_id;
-		int n,xState_id,i,nthreads,nblocks,k;
+		int n,xState_id,i,nthreads,nblocks;
 		vec_float xNearest_state,local_state,xNear_state,xState;
 		float urand,x_min,x_max,dist,temp_cost,f_value,c2g_init,vball,d,new_ball_radius,kmul;
 		bool collision_check;
 		Vertex xNew;
 		float epsilon=0.001;
 
-		float delta_J,J_init,J_xState,step_size;
+		float delta_J,J_init;
 		int xState_parent_id;
 		vec_float xCurr_state,xNeigh_state,edir;
 		vec_int xSucc_list,old_parent_children,q,Near_list,B_list,q1,closed_list;
@@ -662,8 +620,6 @@ public:
 				}
 			}
 
-
-
 			// if state is obstacle free, Initialize the vertex
 			if (no_collision)
 			{
@@ -690,7 +646,25 @@ public:
 				{
 					xNear_id=indices[0][k];
 					xNear_state=rrg_data.states.at(xNear_id);
-					if (Algorithm:: obstacleFree(xNew_state,xNear_state,mpp_data,num_step))
+
+					edir=subVector(xNear_state,xNew_state,DIM_STATE);
+					dist=Norm(edir);
+					edir=mulVector(edir,1/dist);
+					bool no_collision=true;
+					for(kmul=0.1;kmul<=dist;kmul=kmul+0.1)
+					{
+						for(i=0;i<DIM_STATE;i++)
+						{
+							x_curr[i]=kmul*edir[i]+xNew_state[i];
+						}
+						if(Algorithm:: onObstacle(x_curr,mpp_data))
+						{
+							no_collision=false;
+							break;
+						}
+					}
+
+					if (no_collision)
 					{
 						temp_cost=computeCost(xNew_state,xNear_state,DIM_STATE) + rrg_data.gpu_vertices[xNear_id].c2g_value;
 						if(xNew.c2g_value>temp_cost)
