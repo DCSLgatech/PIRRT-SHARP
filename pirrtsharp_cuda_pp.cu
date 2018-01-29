@@ -798,15 +798,19 @@ public:
 
 			if((rrg_data.B.size()>B_size)&& replan_flag)
 			{
+				Vertex *device_vertices;
+				float *device_states;
+				const int STATES_BYTES=rrg_data.vertices_end*DIM_STATE*sizeof(float);
+				const int VERTICES_BYTES=rrg_data.vertices_end*sizeof(struct Vertex);
+				cudaMalloc((void**) &device_vertices, VERTICES_BYTES);
+				cudaMalloc((void**) &device_states, STATES_BYTES);
+				int *device_Blist;
+				float *device_delta_J;
 
 				cout<<"start replanning"<<endl;
 				while(true)
 				{
 					//----- Initialize vars for cuda kernel -------
-					Vertex *device_vertices;
-					int *device_Blist;
-					float *device_states;
-					float *device_delta_J;
 					float *host_delta_J = new float[rrg_data.B.size()];
 					Blist_size=rrg_data.B.size();
 					//std::cout << "Bsize:" <<rrg_data.B.size()<< '\n';
@@ -814,12 +818,8 @@ public:
 					cout<<endl;
 					const int BLIST_BYTES=rrg_data.B.size()*sizeof(int);
 					const int DELTAJ_BYTES=rrg_data.B.size()*sizeof(float);
-					const int STATES_BYTES=rrg_data.vertices_end*DIM_STATE*sizeof(float);
-					const int VERTICES_BYTES=rrg_data.vertices_end*sizeof(struct Vertex);
-					cudaMalloc((void**) &device_vertices, VERTICES_BYTES);
 				  cudaMalloc((void**) &device_Blist, BLIST_BYTES);
 					cudaMalloc((void**) &device_delta_J, DELTAJ_BYTES);
-					cudaMalloc((void**) &device_states, STATES_BYTES);
 
 					cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
 				  cudaMemcpy(device_Blist, &rrg_data.B[0], BLIST_BYTES, cudaMemcpyHostToDevice);
@@ -854,10 +854,7 @@ public:
 
 					cudaMemcpy(rrg_data.gpu_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
 					cudaMemcpy(host_delta_J, device_delta_J, DELTAJ_BYTES, cudaMemcpyDeviceToHost);
-
 					cudaFree(device_Blist);
-					cudaFree(device_vertices);
-					cudaFree(device_states);
 					cudaFree(device_delta_J);
 
 					thrust::sort(host_delta_J,host_delta_J+rrg_data.B.size());
@@ -915,14 +912,6 @@ public:
 						q1.push_back(0);
 						rrg_data.gpu_vertices[0].c2g_value=0;
 
-						float *device_states;
-						const int STATES_BYTES=rrg_data.vertices_end*DIM_STATE*sizeof(float);
-						cudaMalloc((void**) &device_states, STATES_BYTES);
-
-						Vertex *device_vertices;
-						const int VERTICES_BYTES=rrg_data.vertices_end*sizeof(struct Vertex);
-						cudaMalloc((void**) &device_vertices, VERTICES_BYTES);
-
 						cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
 						cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
 
@@ -950,14 +939,14 @@ public:
 							}
 						}
 						cudaMemcpy(rrg_data.gpu_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
-						cudaFree(device_states);
-						cudaFree(device_vertices);
 						rrg_data.B = B_list;
 						t2=clock();
 						process_time=float(t2)-float(t3);
 						cout<<"policy eval time:"<<process_time<<endl;
 					}
 				}
+				cudaFree(device_vertices);
+				cudaFree(device_states);
 			}
 			replan_flag=false;
 			t2=clock();
