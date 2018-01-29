@@ -505,9 +505,9 @@ public:
 		vec_float xRandom_state (DIM_STATE,0.);
 
 		int xNearest_id,local_state_random,local_state_id,no_neighbors,xNear_id,xNew_id,xHead_id;
-		int n,xState_id,i,nthreads,nblocks;
-		vec_float xNearest_state,local_state,xNew_state,xNear_state,xState;
-		float urand,x_min,x_max,dist,temp_cost,f_value,c2g_init,vball,d,new_ball_radius;
+		int n,xState_id,i,nthreads,nblocks,k;
+		vec_float xNearest_state,local_state,xNear_state,xState;
+		float urand,x_min,x_max,dist,temp_cost,f_value,c2g_init,vball,d,new_ball_radius,kmul;
 		bool collision_check;
 		Vertex xNew;
 		float epsilon=0.001;
@@ -516,6 +516,8 @@ public:
 		int xState_parent_id;
 		vec_float xCurr_state,xNeigh_state,edir;
 		vec_int xSucc_list,old_parent_children,q,Near_list,B_list,q1,closed_list;
+		vec_float x_curr (DIM_STATE,0.);
+		vec_float xNew_state (DIM_STATE,0.);
 
 		clock_t t1,t2,t3;
 
@@ -643,24 +645,42 @@ public:
 			xNearest_id=indices[0][0];
 	  	xNearest_state=rrg_data.states.at(xNearest_id);
 
-			// edir=subVector(xRandom_state,xNearest_state,DIM_STATE);
-			// dist=Norm(edir);
-			// edir=mulVector(edir,1/dist);
-			// step_size=dist/num_step;
-			// bool *isvalid_array;
-			// cudaMalloc((void**) &isvalid_array, num_step*sizeof(bool));
-			// cudaMotionValidcheck<<<1,num_step>>>(isvalid_array,&xNearest_state[0],&edir[0],float step_size);
+			edir=subVector(xRandom_state,xNearest_state,DIM_STATE);
+			dist=Norm(edir);
+			edir=mulVector(edir,1/dist);
+			bool no_collision=true;
+			for(kmul=0.1;kmul<=min(steer_length,dist);kmul=kmul+0.1)
+			{
+				for(i=0;i<DIM_STATE;i++)
+				{
+					x_curr[i]=kmul*edir[i]+xNearest_state[i];
+				}
+				if(Algorithm:: onObstacle(x_curr,mpp_data))
+				{
+					no_collision=false;
+					break;
+				}
+			}
 
-			xNew_state=Algorithm :: Steer(xRandom_state,xNearest_state,steer_length,DIM_STATE);
-			xNew_state=adjInterval(xNew_state,mpp_data);
 
-			cout<<"xSteered:";
-			printVector(xNew_state);
 
 			// if state is obstacle free, Initialize the vertex
-			if (Algorithm:: obstacleFree(xNew_state,xNearest_state,mpp_data,num_step))
+			if (no_collision)
 			{
-				//cout<<"obstacleFree"<<endl;
+				if(dist<=steer_length)
+				{
+					xNew_state=xRandom_state;
+				}
+				else
+				{
+					for(i=0;i<DIM_STATE;i++)
+					{
+						xNew_state[i]=steer_length*edir[i]+xNearest_state[i];
+					}
+				}
+				cout<<"xSteered:";
+				printVector(xNew_state);
+
 				xNew=Algorithm :: Initialize(xNew_state);
 				xNew.h_value=computeCost(mpp_data.xInit_state,xNew_state,DIM_STATE);
 				xNew.c2g_value=rrg_data.gpu_vertices[xNearest_id].c2g_value + computeCost(xNew_state,xNearest_state,DIM_STATE);
