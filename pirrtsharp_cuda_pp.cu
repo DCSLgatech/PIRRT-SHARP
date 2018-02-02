@@ -16,8 +16,8 @@ using namespace flann;
 #define INF 99999999.0
 #define DIM_STATE 2
 #define MAX_ITER 2500
-#define MAX_EDGES 60 //limit max connections for a vertex
-#define MAX_CHILDREN 60 //limit max children for a vertex
+#define MAX_EDGES 50 //limit max connections for a vertex
+#define MAX_CHILDREN 70 //limit max children for a vertex
 
 typedef std::vector<float> vec_float;
 typedef std::vector<int> vec_int;
@@ -406,17 +406,7 @@ public:
 	}
 
 	/*Initialize the vertex to a new state*/
-	Vertex Initialize(vec_float xNew_state)
-	{
-		Vertex xNew;
-		xNew.id=0;
-		xNew.c2g_value=INF;
-		xNew.h_value=0;
-		xNew.parent_id=0;
-		xNew.gpu_children_size=0;
-		xNew.gpu_outgoing_edges_size=0;
-		return(xNew);
-	}
+	
 	// Check of the given point is on obstacle
 
 	bool onObstacle(vec_float x_state,MPP mpp_data)
@@ -637,7 +627,9 @@ public:
 				cout<<"xSteered:";
 				printVector(xNew_state);
 
-				xNew=Algorithm :: Initialize(xNew_state);
+				xNew.id=0;
+				xNew.gpu_children_size=0;
+				xNew.gpu_outgoing_edges_size=0;
 				xNew.h_value=computeCost(mpp_data.xInit_state,xNew_state,DIM_STATE);
 				xNew.c2g_value=rrg_data.gpu_vertices[xNearest_id].c2g_value + computeCost(xNew_state,xNearest_state,DIM_STATE);
 				xNew.parent_id=xNearest_id;
