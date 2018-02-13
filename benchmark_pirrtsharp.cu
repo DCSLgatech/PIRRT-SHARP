@@ -383,31 +383,46 @@ __global__ void cudaPolicyEvaluate(struct Vertex *device_vertices,float* device_
 
 }
 
-
-/* Class that holds all the PI RRT# functions */
-
-
-	/*Initialize the vertex to a new state*/
-
-	// Check of the given point is on obstacle
-
-bool onObstacle(vec_float x_state,MPP mpp_data)
+// Check of the given point is on obstacle
+bool onObstacle(float *xState)
 {
-	bool collision;
-	for(int k=0;k<mpp_data.num_obstacles;k++)
+
+	if((xState[0]>=-8.5/2.) && (xState[0]<=8.5/2.) && (xState[1]>=2-1/2.) && (xState[1]<=2+1/2.))
 	{
-		collision=true;
-		for(int i=0;i<DIM_STATE;i++)
-		{
-			collision = collision && (mpp_data.gpu_v_min_ob[k*DIM_STATE+i] <= x_state[i]) && (x_state[i] <= mpp_data.gpu_v_max_ob[k*DIM_STATE+i]);
-		}
-		if(collision==true)
-		{
-			return(collision);
-		}
+		return true;
 	}
-	collision=false;
-	return(collision);
+
+	if((xState[0]>=-4-1/2.)&& (xState[0]<=-4+1/2.) && (xState[1]>=8-2.5/2.) && (xState[1]<=8+2.5/2.))
+	{
+		return true;
+	}
+
+	if((xState[0]>=-4-4/2.) && (xState[0]<=-4+4/2.) && (xState[1]>=4.5-2/2.) && (xState[1]<=4.5+2/2.))
+	{
+		return true;
+	}
+
+	if((xState[0]>=7-2.5/2.) && (xState[0]<=7+2.5/2.) && (xState[1]>=3.5-11/2.) && (xState[1]<=3.5+11/2.))
+	{
+		return true;
+	}
+
+	if((xState[0]>=3-2.5/2.) && (xState[0]<=3+2.5/2.) && (xState[1]>=5-2/2.) && (xState[1]<=5+2/2.))
+	{
+		return true;
+	}
+
+	if((xState[0]>=-6-3/2.) && (xState[0]<=-6+3/2.) && (xState[1]>=-4-5/2.) && (xState[1]<=-4+5/2.))
+	{
+		return true;
+	}
+
+	if((xState[0]>=3-2.5/2.) && (xState[0]<=3+2.5/2.) && (xState[1]>=-5-5/2.) && (xState[1]<=-5+5/2.))
+	{
+		return true;
+	}
+
+	return(false);
 }
 
 RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
@@ -432,10 +447,11 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 	//----------- declare relevant vars --------------
 	int B_size,Blist_size;
-	vec_float xRandom_state (DIM_STATE,0.);
+	float xRandom_state[DIM_STATE];
+	float edir[DIM_STATE];
 
 	int xNearest_id,local_state_random,local_state_id,no_neighbors,xNear_id,xNew_id,xHead_id;
-	int n,xState_id,i,nthreads,nblocks;
+	int n,xState_id,i,nthreads,nblocks,k;
 	vec_float xNearest_state,local_state,xNear_state,xState;
 	float urand,x_min,x_max,dist,temp_cost,f_value,c2g_init,vball,d,new_ball_radius,kmul;
 	bool collision_check;
@@ -444,10 +460,10 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 	float delta_J,J_init;
 	int xState_parent_id;
-	vec_float xCurr_state,xNeigh_state,edir;
+	vec_float xCurr_state,xNeigh_state;
 	vec_int xSucc_list,old_parent_children,q,Near_list,B_list,q1,closed_list;
-	vec_float x_curr (DIM_STATE,0.);
-	vec_float xNew_state (DIM_STATE,0.);
+	float x_curr[DIM_STATE];
+	float xNew_state[DIM_STATE];
 
 	clock_t t1,t2,t3;
 
@@ -476,12 +492,13 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 	//define batch size to decide when to call replanning
 	bool replan_flag=false;
-	int batch_size=1000;
+	int batch_size=500;
 
 	//float num_step=10;
 	float steer_length=1;
 	float ball_radius=1.7*steer_length;
 	float gamma=1000;
+	float obs_resolution=0.1;
 
 	//----------------------- Main Loop ----------------------------------------
 	for(int iter=0; iter<=max_iter; iter++)
@@ -490,12 +507,16 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 		// ------------ random point generation --------------
 		t1=clock();
-		//xRandom_state = Algorithm :: generateRandomState(mpp_data,rrg_data);
+
 		urand = uni_dis(gen);
 		//if ((rrg_data.xInit_id==0) && (urand<rrg_data.init_bias))
 		if ((urand<rrg_data.init_bias))
 		{
-			xRandom_state=mpp_data.xInit_state;
+			for(i=0;i<DIM_STATE;i++)
+			{
+				urand = uni_dis(gen);
+				xRandom_state[i]=mpp_data.xInit_state[i]+urand;
+			}
 		}
 		// else if ((rrg_data.xInit_id!=0)&&((urand>rrg_data.init_bias)&&(urand<rrg_data.init_bias+rrg_data.local_bias))&&rrg_data.goal_path.size()>0)
 		// {
@@ -539,27 +560,37 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					urand = uni_dis(gen);
 					xRandom_state[i]=mpp_data.v_min.at(i)+(mpp_data.v_max.at(i)-mpp_data.v_min.at(i))*urand;
 				}
-				collision_check=onObstacle(xRandom_state,mpp_data);
+				collision_check=onObstacle(xRandom_state);
 				if(!collision_check)
 				{
 					break;
 				}
+				//cout<<"collision"<<endl;
 			}
 		}
 		t3=clock();
 		float process_time=float(t3)-float(t1);
 		cout<<"sampling time:"<<process_time<<endl;
+		//cout<<"xRandom_state:"<<xRandom_state[0]<<","<<xRandom_state[1]<<endl;
 
 		B_size=rrg_data.B.size();
 
 		//----------------------- Extend Module -------------------------
 		if(rrg_data.xInit_id==0)
 		{
-			dist = Norm(subVector(xRandom_state,mpp_data.xInit_state,DIM_STATE));
+			dist =0;
+			for(i=0;i<DIM_STATE;i++)
+			{
+				dist=dist+(xRandom_state[i]-mpp_data.xInit_state[i])*(xRandom_state[i]-mpp_data.xInit_state[i]);
+			}
+			dist=pow(dist,0.5);
 			if (dist<.5)
 			{
 				/* If within small distance, make current state the init state*/
-				xRandom_state=mpp_data.xInit_state;
+				for(i=0;i<DIM_STATE;i++)
+				{
+					xRandom_state[i]=mpp_data.xInit_state[i];
+				}
 			}
 		}
 		// Finding nearest neighbor using FLANN
@@ -580,17 +611,26 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		xNearest_id=indices[0][0];
   	xNearest_state=rrg_data.states.at(xNearest_id);
 
-		edir=subVector(xRandom_state,xNearest_state,DIM_STATE);
-		dist=Norm(edir);
-		edir=mulVector(edir,1/dist);
+		dist=0;
+		for(i=0;i<DIM_STATE;i++)
+		{
+			edir[i]=xRandom_state[i]-xNearest_state[i];
+			dist=dist+edir[i]*edir[i];
+		}
+		dist=pow(dist,0.5);
+		for(i=0;i<DIM_STATE;i++)
+		{
+			edir[i]=edir[i]/dist;
+		}
+
 		bool no_collision=true;
-		for(kmul=0.1;kmul<=min(steer_length,dist);kmul=kmul+0.1)
+		for(kmul=0.0;kmul<=min(steer_length,dist);kmul=kmul+obs_resolution)
 		{
 			for(i=0;i<DIM_STATE;i++)
 			{
 				x_curr[i]=kmul*edir[i]+xNearest_state[i];
 			}
-			if(onObstacle(x_curr,mpp_data))
+			if(onObstacle(x_curr))
 			{
 				no_collision=false;
 				break;
@@ -602,7 +642,10 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		{
 			if(dist<=steer_length)
 			{
-				xNew_state=xRandom_state;
+				for(i=0;i<DIM_STATE;i++)
+				{
+					xNew_state[i]=xRandom_state[i];
+				}
 			}
 			else
 			{
@@ -617,26 +660,43 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			xNew.id=0;
 			xNew.gpu_children_size=0;
 			xNew.gpu_outgoing_edges_size=0;
-			xNew.h_value=computeCost(mpp_data.xInit_state,xNew_state,DIM_STATE);
-			xNew.c2g_value=rrg_data.gpu_vertices[xNearest_id].c2g_value + computeCost(xNew_state,xNearest_state,DIM_STATE);
+			xNew.h_value=0;
+			xNew.c2g_value=0;
+			for(i=0;i<DIM_STATE;i++)
+			{
+				xNew.h_value = xNew.h_value + (xNew_state[i]-mpp_data.xInit_state[i])*(xNew_state[i]-mpp_data.xInit_state[i]);
+				xNew.c2g_value = xNew.c2g_value + (xNew_state[i]-xNearest_state[i])*(xNew_state[i]-xNearest_state[i]);
+			}
+			xNew.h_value=pow(xNew.h_value,0.5);
+			xNew.c2g_value=pow(xNew.c2g_value,0.5);
+			xNew.c2g_value=xNew.c2g_value+rrg_data.gpu_vertices[xNearest_id].c2g_value;
 			xNew.parent_id=xNearest_id;
 
-			for (int k=0;k<no_neighbors-1;k++)
+			for (k=0;k<no_neighbors-1;k++)
 			{
 				xNear_id=indices[0][k];
 				xNear_state=rrg_data.states.at(xNear_id);
 
-				edir=subVector(xNear_state,xNew_state,DIM_STATE);
-				dist=Norm(edir);
-				edir=mulVector(edir,1/dist);
+				dist=0;
+				for(i=0;i<DIM_STATE;i++)
+				{
+					edir[i]=xNear_state[i]-xNew_state[i];
+					dist=dist+edir[i]*edir[i];
+				}
+				dist=pow(dist,0.5);
+				for(i=0;i<DIM_STATE;i++)
+				{
+					edir[i]=edir[i]/dist;
+				}
+
 				bool no_collision=true;
-				for(kmul=0.1;kmul<=dist;kmul=kmul+0.1)
+				for(kmul=0.0;kmul<=dist;kmul=kmul+obs_resolution)
 				{
 					for(i=0;i<DIM_STATE;i++)
 					{
 						x_curr[i]=kmul*edir[i]+xNew_state[i];
 					}
-					if(onObstacle(x_curr,mpp_data))
+					if(onObstacle(x_curr))
 					{
 						no_collision=false;
 						break;
@@ -645,7 +705,14 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 				if (no_collision)
 				{
-					temp_cost=computeCost(xNew_state,xNear_state,DIM_STATE) + rrg_data.gpu_vertices[xNear_id].c2g_value;
+					temp_cost=0;
+					for(i=0;i<DIM_STATE;i++)
+					{
+						temp_cost=temp_cost+(xNew_state[i]-xNear_state[i])*(xNew_state[i]-xNear_state[i]);
+					}
+					temp_cost=pow(temp_cost,0.5);
+					temp_cost=temp_cost+rrg_data.gpu_vertices[xNear_id].c2g_value;
+
 					if(xNew.c2g_value>temp_cost)
 					{
 						xNew.c2g_value=temp_cost;
@@ -664,7 +731,8 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			xNew.id=rrg_data.vertices_end;
 			//cout<<"vertices_end:"<<rrg_data.vertices_end<<endl;
 			rrg_data.gpu_vertices[rrg_data.vertices_end]=xNew;
-			rrg_data.states.push_back(xNew_state);
+			vec_float vec_xNew_state(xNew_state,xNew_state+DIM_STATE);
+			rrg_data.states.push_back(vec_xNew_state);
 			for(i=0;i<DIM_STATE;i++)
 			{
 				rrg_data.gpu_states[rrg_data.vertices_end*DIM_STATE+i]=xNew_state[i];
@@ -672,7 +740,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			rrg_data.vertices_end=rrg_data.vertices_end+1;
 			// add new point to flann index
 			flann::Matrix<float> newpoint(new float[DIM_STATE],1,DIM_STATE);
-			for(int i=0;i<DIM_STATE;i++)
+			for(i=0;i<DIM_STATE;i++)
 			{
 				newpoint[0][i]=xNew_state[i];
 			}
@@ -689,21 +757,30 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 			if(rrg_data.xInit_id==0)
 			{
-				if(equalVector(xNew_state,mpp_data.xInit_state))
+				bool equal=true;
+				for(i=0;i<DIM_STATE;i++)
+				{
+					if(xNew_state[i]!=mpp_data.xInit_state[i])
+					{
+						equal=false;
+						break;
+					}
+				}
+				if(equal)
 				{
 					rrg_data.xInit_id=xNew_id;
 				}
 			}
 
-			dist = Norm(subVector(xNew_state,mpp_data.xInit_state,DIM_STATE));
 
-			if ((dist<0.5)&& (xNew.c2g_value<rrg_data.xInit_c2gvalue))
+
+			if ((xNew.h_value<0.5)&& (xNew.c2g_value<rrg_data.xInit_c2gvalue))
 			{
 				rrg_data.xInit_c2gvalue=xNew.c2g_value;
 				rrg_data.xInit_list.push_back(xNew_id);
 			}
 
-			for(int k=0;k<xNew.gpu_outgoing_edges_size;k++)
+			for(k=0;k<xNew.gpu_outgoing_edges_size;k++)
 			{
 				xHead_id=xNew.gpu_outgoing_edges[k];
 				if(rrg_data.gpu_vertices[xHead_id].gpu_outgoing_edges_size<MAX_EDGES)
@@ -748,7 +825,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			replan_flag=true; // call the replan module
 			//cout<<"******************* sart replanning *********************\n";
 		}
-		replan_flag=false;
+		//replan_flag=false;
 		if((rrg_data.B.size()>B_size)&& replan_flag)
 		{
 			Vertex *device_vertices;
