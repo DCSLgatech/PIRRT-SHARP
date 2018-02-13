@@ -16,8 +16,8 @@ using namespace flann;
 #define INF 99999999.0
 #define DIM_STATE 2
 #define MAX_ITER 10000
-#define MAX_EDGES 250 //limit max connections for a vertex
-#define MAX_CHILDREN 250 //limit max children for a vertex
+#define MAX_EDGES 300 //limit max connections for a vertex
+#define MAX_CHILDREN 300 //limit max children for a vertex
 
 typedef std::vector<float> vec_float;
 typedef std::vector<int> vec_int;
@@ -440,7 +440,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	float urand,x_min,x_max,dist,temp_cost,f_value,c2g_init,vball,d,new_ball_radius,kmul;
 	bool collision_check;
 	Vertex xNew;
-	float epsilon=0.01;
+	float epsilon=0.001;
 
 	float delta_J,J_init;
 	int xState_parent_id;
@@ -476,7 +476,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 	//define batch size to decide when to call replanning
 	bool replan_flag=false;
-	int batch_size=500;
+	int batch_size=1000;
 
 	//float num_step=10;
 	float steer_length=1;
@@ -596,10 +596,6 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				break;
 			}
 		}
-
-		t2=clock();
-		process_time=float(t2)-float(t3);
-		cout<<"flann time:"<<process_time<<endl;
 
 		// if state is obstacle free, Initialize the vertex
 		if (no_collision)
@@ -733,18 +729,18 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			{
 				rrg_data.B.push_back(xNew_id);
 			}
-
-			/*ball radius calculations*/
-			n=rrg_data.vertices_end;
-			new_ball_radius=pow((gamma*log(n)/(n*vball)),(1/d));
-			if(new_ball_radius<ball_radius)
-			{
-				ball_radius=new_ball_radius;
-			}
 		}
 
-		t3=clock();
-		process_time=float(t3)-float(t2);
+		/*ball radius calculations*/
+		n=rrg_data.vertices_end;
+		new_ball_radius=pow((gamma*log(n)/(n*vball)),(1/d));
+		if(new_ball_radius<ball_radius)
+		{
+			ball_radius=new_ball_radius;
+		}
+
+		t2=clock();
+		process_time=float(t2)-float(t3);
 		cout<<"extend time:"<<process_time<<endl;
 
 		if(iter%batch_size==0)
@@ -752,7 +748,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			replan_flag=true; // call the replan module
 			//cout<<"******************* sart replanning *********************\n";
 		}
-		//replan_flag=false;
+		replan_flag=false;
 		if((rrg_data.B.size()>B_size)&& replan_flag)
 		{
 			Vertex *device_vertices;
@@ -764,7 +760,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			int *device_Blist;
 			float *device_delta_J;
 
-			//cout<<"start replanning"<<endl;
+			cout<<"start replanning"<<endl;
 			while(true)
 			{
 				//----- Initialize vars for cuda kernel -------
@@ -818,16 +814,16 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 				if(Blist_size>MAX_ITER)
 				{
-					//std::cout << "some error abort" << '\n';
+					std::cout << "some error abort" << '\n';
 					break;
 				}
 
-				//cout<<"gpu delta_J:"<<host_delta_J[rrg_data.B.size()-1]<<endl;
+				cout<<"gpu delta_J:"<<host_delta_J[rrg_data.B.size()-1]<<endl;
 				delta_J = host_delta_J[rrg_data.B.size()-1];
 
-				//t3=clock();
-				//process_time=float(t3)-float(t2);
-				//cout<<"replan time:"<<process_time<<endl;
+				t3=clock();
+				process_time=float(t3)-float(t2);
+				cout<<"replan time:"<<process_time<<endl;
 				//cout<<"delta_J:"<<delta_J<<endl;
 				if(delta_J<=epsilon)
 				{
@@ -835,7 +831,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				}
 				else
 				{
-					//cout<<"Policy evaluation start"<<endl;
+					cout<<"Policy evaluation start"<<endl;
 
 					// find cost to come value to initial vertex
 					if(rrg_data.xInit_id==0)
@@ -897,18 +893,18 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					}
 					cudaMemcpy(rrg_data.gpu_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
 					rrg_data.B = B_list;
-					//t2=clock();
-					//process_time=float(t2)-float(t3);
-					//cout<<"policy eval time:"<<process_time<<endl;
+					t2=clock();
+					process_time=float(t2)-float(t3);
+					cout<<"policy eval time:"<<process_time<<endl;
 				}
 			}
 			cudaFree(device_vertices);
 			cudaFree(device_states);
 		}
 		replan_flag=false;
-		//t2=clock();
-		//process_time=float(t2)-float(t1);
-		//cout<<"iteration time:"<<process_time<<endl;
+		t2=clock();
+		process_time=float(t2)-float(t1);
+		cout<<"iteration time:"<<process_time<<endl;
 	}
 	return(rrg_data);
 }
