@@ -15,7 +15,7 @@ using namespace flann;
 
 #define INF 99999999.0
 #define DIM_STATE 2
-#define MAX_ITER 30000
+#define MAX_ITER 10000
 #define MAX_EDGES 500 //limit max connections for a vertex
 #define MAX_CHILDREN 500 //limit max children for a vertex
 
@@ -497,7 +497,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 	//define batch size to decide when to call replanning
 	bool replan_flag=false;
-	int batch_size=MAX_ITER/10;
+	int batch_size=MAX_ITER/5;
 
 	//float num_step=10;
 	float steer_length=1;
@@ -604,11 +604,11 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
   		query[0][i]=xRandom_state[i];
   	}
 
-  	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(32));
+  	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(16));
 
   	if(no_neighbors==0)
   	{
-  		flann_ind->knnSearch(query, indices, dists, 1, flann::SearchParams(32));
+  		flann_ind->knnSearch(query, indices, dists, 1, flann::SearchParams(16));
   		no_neighbors++;
 		}
   	float *np=flann_ind->getPoint(indices[0][0]);
@@ -838,6 +838,9 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			cudaMalloc((void**) &device_vertices, VERTICES_BYTES);
 			cudaMalloc((void**) &device_states, STATES_BYTES);
 
+			//cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
+			cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
+
 
 			cout<<"start replanning"<<endl;
 			while(true)
@@ -853,9 +856,11 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			  cudaMalloc((void**) &device_Blist, BLIST_BYTES);
 				cudaMalloc((void**) &device_delta_J, DELTAJ_BYTES);
 
+
 				cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
+				// cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
 			  cudaMemcpy(device_Blist, &rrg_data.B[0], BLIST_BYTES, cudaMemcpyHostToDevice);
-				cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
+
 
 				if(Blist_size<1024)
 				{
@@ -920,13 +925,12 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					else
 					{
 						xState_id=rrg_data.xInit_id;
+						J_init=0;
 						while(xState_id!=0)
 						{
 							q.push_back(xState_id);
 							xState_id=rrg_data.gpu_vertices[xState_id].parent_id;
 						}
-						//cout<<"q list:";
-						//printVectorInt(q);
 						rrg_data.goal_path=q;
 						rrg_data.gpu_vertices[0].c2g_value=0.;
 
@@ -949,7 +953,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					rrg_data.gpu_vertices[0].c2g_value=0;
 
 					cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
-					cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
+					//cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
 
 					// starting from the goal vertex, with c2g_value =0, propogate the edge cost outward
 					// to the children, prune the B list to promising vertices
