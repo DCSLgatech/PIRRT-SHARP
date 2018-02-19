@@ -15,9 +15,9 @@ using namespace flann;
 
 #define INF 99999999.0
 #define DIM_STATE 2
-#define MAX_ITER 10000
-#define MAX_EDGES 300 //limit max connections for a vertex
-#define MAX_CHILDREN 300 //limit max children for a vertex
+#define MAX_ITER 30000
+#define MAX_EDGES 500 //limit max connections for a vertex
+#define MAX_CHILDREN 500 //limit max children for a vertex
 
 typedef std::vector<float> vec_float;
 typedef std::vector<int> vec_int;
@@ -446,17 +446,17 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	rrg_data.vertices_end=rrg_data.vertices_end+1;
 
 	//----------- declare relevant vars --------------
-	int B_size,Blist_size;
+	int Blist_size;
 	float xRandom_state[DIM_STATE];
 	float edir[DIM_STATE];
-
+	int B_size=0;
 	int xNearest_id,local_state_random,local_state_id,no_neighbors,xNear_id,xNew_id,xHead_id;
 	int n,xState_id,i,nthreads,nblocks,k;
 	vec_float xNearest_state,local_state,xNear_state,xState;
 	float urand,x_min,x_max,dist,temp_cost,f_value,c2g_init,vball,d,new_ball_radius,kmul;
 	bool collision_check;
 	Vertex xNew;
-	float epsilon=0.001;
+	float epsilon=0.01;
 
 	float delta_J,J_init;
 	int xState_parent_id;
@@ -479,6 +479,11 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	flann::Matrix<float> dists(new float[150],1,150);
 	flann::Matrix<float> query(new float[DIM_STATE],1,DIM_STATE);
 
+	Vertex *device_vertices;
+	float *device_states;
+	int *device_Blist;
+	float *device_delta_J;
+
 	d=DIM_STATE;
 
 	if(d==2)
@@ -492,13 +497,13 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 	//define batch size to decide when to call replanning
 	bool replan_flag=false;
-	int batch_size=500;
+	int batch_size=MAX_ITER/10;
 
 	//float num_step=10;
 	float steer_length=1;
-	float ball_radius=1.7*steer_length;
+	float ball_radius=1.1*steer_length;
 	float gamma=1000;
-	float obs_resolution=0.1;
+	float obs_resolution=0.01;
 
 	//----------------------- Main Loop ----------------------------------------
 	for(int iter=0; iter<=max_iter; iter++)
@@ -573,7 +578,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		cout<<"sampling time:"<<process_time<<endl;
 		//cout<<"xRandom_state:"<<xRandom_state[0]<<","<<xRandom_state[1]<<endl;
 
-		B_size=rrg_data.B.size();
+
 
 		//----------------------- Extend Module -------------------------
 		if(rrg_data.xInit_id==0)
@@ -772,8 +777,6 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				}
 			}
 
-
-
 			if ((xNew.h_value<0.5)&& (xNew.c2g_value<rrg_data.xInit_c2gvalue))
 			{
 				rrg_data.xInit_c2gvalue=xNew.c2g_value;
@@ -805,6 +808,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			if(f_value<c2g_init)
 			{
 				rrg_data.B.push_back(xNew_id);
+
 			}
 		}
 
@@ -828,14 +832,12 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		//replan_flag=false;
 		if((rrg_data.B.size()>B_size)&& replan_flag)
 		{
-			Vertex *device_vertices;
-			float *device_states;
+			B_size=rrg_data.B.size();
 			const int STATES_BYTES=rrg_data.vertices_end*DIM_STATE*sizeof(float);
 			const int VERTICES_BYTES=rrg_data.vertices_end*sizeof(struct Vertex);
 			cudaMalloc((void**) &device_vertices, VERTICES_BYTES);
 			cudaMalloc((void**) &device_states, STATES_BYTES);
-			int *device_Blist;
-			float *device_delta_J;
+
 
 			cout<<"start replanning"<<endl;
 			while(true)
@@ -938,6 +940,10 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						J_init=rrg_data.gpu_vertices[rrg_data.xInit_id].c2g_value;
 					}
 
+					t2=clock();
+					process_time=float(t2)-float(t3);
+					cout<<"PE1 time:"<<process_time<<endl;
+
 					B_list={0};
 					q1.push_back(0);
 					rrg_data.gpu_vertices[0].c2g_value=0;
@@ -970,8 +976,8 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					}
 					cudaMemcpy(rrg_data.gpu_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
 					rrg_data.B = B_list;
-					t2=clock();
-					process_time=float(t2)-float(t3);
+					t3=clock();
+					process_time=float(t3)-float(t2);
 					cout<<"policy eval time:"<<process_time<<endl;
 				}
 			}
@@ -1033,7 +1039,7 @@ int main()
 	RRG rrg_data;
 	rrg_data.xInit_id=0;
 	rrg_data.vertices_end=0;
-	rrg_data.init_bias=0.1;
+	rrg_data.init_bias=0.05;
 	rrg_data.local_bias=0.1;
 	rrg_data.xInit_c2gvalue=INF;
 	rrg_data.gpu_vertices=new struct Vertex[MAX_ITER];
