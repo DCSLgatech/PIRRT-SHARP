@@ -15,9 +15,9 @@ using namespace flann;
 
 #define INF 99999999.0
 #define DIM_STATE 2
-#define MAX_ITER 10000
-#define MAX_EDGES 500 //limit max connections for a vertex
-#define MAX_CHILDREN 500 //limit max children for a vertex
+#define MAX_ITER 30000
+#define MAX_EDGES 900 //limit max connections for a vertex
+#define MAX_CHILDREN 1000 //limit max children for a vertex
 
 typedef std::vector<float> vec_float;
 typedef std::vector<int> vec_int;
@@ -458,8 +458,8 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	Vertex xNew;
 	float epsilon=0.01;
 
-	float delta_J,J_init;
-	int xState_parent_id;
+	float delta_J,J_init,temp;
+	int xState_parent_id,xState_children_id;
 	vec_float xCurr_state,xNeigh_state;
 	vec_int xSucc_list,old_parent_children,q,Near_list,B_list,q1,closed_list;
 	float x_curr[DIM_STATE];
@@ -848,7 +848,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				//----- Initialize vars for cuda kernel -------
 				float *host_delta_J = new float[rrg_data.B.size()];
 				Blist_size=rrg_data.B.size();
-				//std::cout << "Bsize:" <<rrg_data.B.size()<< '\n';
+				std::cout << "Bsize:" <<rrg_data.B.size()<< '\n';
 
 				cout<<endl;
 				const int BLIST_BYTES=rrg_data.B.size()*sizeof(int);
@@ -926,22 +926,19 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					{
 						xState_id=rrg_data.xInit_id;
 						J_init=0;
+						rrg_data.gpu_vertices[0].c2g_value=0.;
 						while(xState_id!=0)
 						{
-							q.push_back(xState_id);
-							xState_id=rrg_data.gpu_vertices[xState_id].parent_id;
-						}
-						rrg_data.goal_path=q;
-						rrg_data.gpu_vertices[0].c2g_value=0.;
-
-						while(q.size()>0)
-						{
-							xState_id=q.back();
-							q.pop_back();
 							xState_parent_id=rrg_data.gpu_vertices[xState_id].parent_id;
-							rrg_data.gpu_vertices[xState_id].c2g_value = rrg_data.gpu_vertices[xState_parent_id].c2g_value + computeCost(rrg_data.states.at(xState_id),rrg_data.states.at(xState_parent_id),DIM_STATE);
+							temp=0;
+							for(k=0;k<DIM_STATE;k++)
+							{
+								temp=temp + pow(rrg_data.gpu_states[xState_id*DIM_STATE+k]-rrg_data.gpu_states[xState_parent_id*DIM_STATE+k],2);
+							}
+							temp=pow(temp,0.5);
+							J_init=J_init+temp;
+							xState_id=xState_parent_id;
 						}
-						J_init=rrg_data.gpu_vertices[rrg_data.xInit_id].c2g_value;
 					}
 
 					t2=clock();
@@ -949,7 +946,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					cout<<"PE1 time:"<<process_time<<endl;
 
 					B_list={0};
-					q1.push_back(0);
+					q1={0};
 					rrg_data.gpu_vertices[0].c2g_value=0;
 
 					cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
@@ -963,22 +960,31 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						q1.erase(q1.begin());
 						//xState=rrg_data.states.at(xState_id);
 
-						if(rrg_data.gpu_vertices[xState_id].h_value + rrg_data.gpu_vertices[xState_id].c2g_value < J_init)
+
+							// nblocks=1;
+							// nthreads=rrg_data.gpu_vertices[xState_id].gpu_children_size;
+							// cout<<"no. children:"<<nthreads<<endl;
+							// cudaPolicyEvaluate<<<nblocks,nthreads>>>(device_vertices,device_states, xState_id);
+
+						for(i=0;i<rrg_data.gpu_vertices[xState_id].gpu_children_size;i++)
 						{
-							nblocks=1;
-							nthreads=rrg_data.gpu_vertices[xState_id].gpu_children_size;
-
-							cudaPolicyEvaluate<<<nblocks,nthreads>>>(device_vertices,device_states, xState_id);
-
-							for(i=0;i<rrg_data.gpu_vertices[xState_id].gpu_children_size;i++)
+							xState_children_id=rrg_data.gpu_vertices[xState_id].gpu_children[i];
+							temp=0;
+							for(k=0;k<DIM_STATE;k++)
 							{
-								//cout<<"state and child:"<<xState_id<<","<<rrg_data.gpu_vertices[xState_id].gpu_children[i]<<endl;
-								q1.push_back(rrg_data.gpu_vertices[xState_id].gpu_children[i]);
-								B_list.push_back(rrg_data.gpu_vertices[xState_id].gpu_children[i]);
+								temp=temp + pow(rrg_data.gpu_states[xState_id*DIM_STATE+k]-rrg_data.gpu_states[xState_children_id*DIM_STATE+k],2);
+							}
+							temp=pow(temp,0.5);
+							rrg_data.gpu_vertices[xState_children_id].c2g_value=temp+rrg_data.gpu_vertices[xState_id].c2g_value;
+							if(rrg_data.gpu_vertices[xState_id].h_value + rrg_data.gpu_vertices[xState_id].c2g_value < J_init)
+							{
+								q1.push_back(xState_children_id);
+								//cout<<"q1 push_back:"<<xState_children_id<<endl;
+								B_list.push_back(xState_children_id);
 							}
 						}
 					}
-					cudaMemcpy(rrg_data.gpu_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
+					//cudaMemcpy(rrg_data.gpu_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
 					rrg_data.B = B_list;
 					t3=clock();
 					process_time=float(t3)-float(t2);
