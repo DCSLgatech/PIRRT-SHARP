@@ -15,9 +15,9 @@ using namespace flann;
 
 #define INF 99999999.0
 #define DIM_STATE 2
-#define MAX_ITER 30000
-#define MAX_EDGES 900 //limit max connections for a vertex
-#define MAX_CHILDREN 1000 //limit max children for a vertex
+#define MAX_ITER 60000
+#define MAX_EDGES 500 //limit max connections for a vertex
+#define MAX_CHILDREN 500 //limit max children for a vertex
 
 typedef std::vector<float> vec_float;
 typedef std::vector<int> vec_int;
@@ -456,7 +456,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	float urand,x_min,x_max,dist,temp_cost,f_value,c2g_init,vball,d,new_ball_radius,kmul;
 	bool collision_check;
 	Vertex xNew;
-	float epsilon=0.01;
+
 
 	float delta_J,J_init,temp;
 	int xState_parent_id,xState_children_id;
@@ -500,15 +500,16 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	int batch_size=MAX_ITER/5;
 
 	//float num_step=10;
-	float steer_length=1;
+	float steer_length=1.;
 	float ball_radius=1.1*steer_length;
 	float gamma=1000;
-	float obs_resolution=0.01;
+	float obs_resolution=0.1;
+	float epsilon=0.001;
 
 	//----------------------- Main Loop ----------------------------------------
 	for(int iter=0; iter<=max_iter; iter++)
 	{
-		cout <<"*********iteration*********:"<<iter<<endl;
+		//cout <<"*********iteration*********:"<<iter<<endl;
 
 		// ------------ random point generation --------------
 		t1=clock();
@@ -573,9 +574,9 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				//cout<<"collision"<<endl;
 			}
 		}
-		t3=clock();
-		float process_time=float(t3)-float(t1);
-		cout<<"sampling time:"<<process_time<<endl;
+		//t3=clock();
+		//float process_time=float(t3)-float(t1);
+		//cout<<"sampling time:"<<process_time<<endl;
 		//cout<<"xRandom_state:"<<xRandom_state[0]<<","<<xRandom_state[1]<<endl;
 
 
@@ -604,11 +605,11 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
   		query[0][i]=xRandom_state[i];
   	}
 
-  	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(16));
+  	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(8));
 
   	if(no_neighbors==0)
   	{
-  		flann_ind->knnSearch(query, indices, dists, 1, flann::SearchParams(16));
+  		flann_ind->knnSearch(query, indices, dists, 1, flann::SearchParams(8));
   		no_neighbors++;
 		}
   	float *np=flann_ind->getPoint(indices[0][0]);
@@ -749,7 +750,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			{
 				newpoint[0][i]=xNew_state[i];
 			}
-			flann_ind->addPoints(newpoint,2);
+			flann_ind->addPoints(newpoint,10);
 
 			xNew_id=rrg_data.vertices_end-1;
 			//rrg_data.gpu_vertices[xNew.parent_id].children.push_back(xNew_id);
@@ -814,15 +815,15 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 		/*ball radius calculations*/
 		n=rrg_data.vertices_end;
-		new_ball_radius=pow((gamma*log(n)/(n*vball)),(1/d));
+		new_ball_radius=std::min(steer_length,(float)pow((gamma*log(n)/(n*vball)),(1/d)));
 		if(new_ball_radius<ball_radius)
 		{
 			ball_radius=new_ball_radius;
 		}
 
-		t2=clock();
-		process_time=float(t2)-float(t3);
-		cout<<"extend time:"<<process_time<<endl;
+		//t2=clock();
+		//process_time=float(t2)-float(t3);
+		//cout<<"extend time:"<<process_time<<endl;
 
 		if(iter%batch_size==0)
 		{
@@ -842,15 +843,15 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
 
 
-			cout<<"start replanning"<<endl;
+			//cout<<"start replanning"<<endl;
 			while(true)
 			{
 				//----- Initialize vars for cuda kernel -------
 				float *host_delta_J = new float[rrg_data.B.size()];
 				Blist_size=rrg_data.B.size();
-				std::cout << "Bsize:" <<rrg_data.B.size()<< '\n';
+				//std::cout << "Bsize:" <<rrg_data.B.size()<< '\n';
 
-				cout<<endl;
+				//cout<<endl;
 				const int BLIST_BYTES=rrg_data.B.size()*sizeof(int);
 				const int DELTAJ_BYTES=rrg_data.B.size()*sizeof(float);
 			  cudaMalloc((void**) &device_Blist, BLIST_BYTES);
@@ -902,12 +903,12 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					break;
 				}
 
-				cout<<"gpu delta_J:"<<host_delta_J[rrg_data.B.size()-1]<<endl;
+				//cout<<"gpu delta_J:"<<host_delta_J[rrg_data.B.size()-1]<<endl;
 				delta_J = host_delta_J[rrg_data.B.size()-1];
 
-				t3=clock();
-				process_time=float(t3)-float(t2);
-				cout<<"replan time:"<<process_time<<endl;
+				//t3=clock();
+				//process_time=float(t3)-float(t2);
+				//cout<<"replan time:"<<process_time<<endl;
 				//cout<<"delta_J:"<<delta_J<<endl;
 				if(delta_J<=epsilon)
 				{
@@ -915,7 +916,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				}
 				else
 				{
-					cout<<"Policy evaluation start"<<endl;
+					//cout<<"Policy evaluation start"<<endl;
 
 					// find cost to come value to initial vertex
 					if(rrg_data.xInit_id==0)
@@ -941,9 +942,9 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						}
 					}
 
-					t2=clock();
-					process_time=float(t2)-float(t3);
-					cout<<"PE1 time:"<<process_time<<endl;
+					//t2=clock();
+					//process_time=float(t2)-float(t3);
+					//cout<<"PE1 time:"<<process_time<<endl;
 
 					B_list={0};
 					q1={0};
@@ -986,18 +987,19 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					}
 					//cudaMemcpy(rrg_data.gpu_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
 					rrg_data.B = B_list;
-					t3=clock();
-					process_time=float(t3)-float(t2);
-					cout<<"policy eval time:"<<process_time<<endl;
+
+					//t3=clock();
+					//process_time=float(t3)-float(t2);
+					//cout<<"policy eval time:"<<process_time<<endl;
 				}
 			}
 			cudaFree(device_vertices);
 			cudaFree(device_states);
 		}
 		replan_flag=false;
-		t2=clock();
-		process_time=float(t2)-float(t1);
-		cout<<"iteration time:"<<process_time<<endl;
+		//t2=clock();
+		//process_time=float(t2)-float(t1);
+		//cout<<"iteration time:"<<process_time<<endl;
 	}
 	return(rrg_data);
 }
@@ -1014,7 +1016,7 @@ int main()
 	mpp_data.xGoal_state={0,8};
 	mpp_data.operating_region.center={0,0};
 	mpp_data.operating_region.size={20,20};
-	mpp_data.obstacles=loadObstacles();
+	//mpp_data.obstacles=loadObstacles();
 	mpp_data.num_obstacles=mpp_data.obstacles.size();
 
 	float v_min,v_max;
@@ -1027,22 +1029,7 @@ int main()
 		mpp_data.v_max.push_back(v_max);
 	}
 
-	//obstacle limits
-	mpp_data.gpu_v_min_ob=new float[DIM_STATE*mpp_data.num_obstacles];
-	mpp_data.gpu_v_max_ob=new float[DIM_STATE*mpp_data.num_obstacles];
-	int j=0;
-	for(int k=0;k<mpp_data.num_obstacles;k++)
-	{
-		for(int i=0;i<DIM_STATE;i++)
-		{
-			v_min=mpp_data.obstacles[k].center.at(i)-mpp_data.obstacles[k].size.at(i)/2.;
-			v_max=mpp_data.obstacles[k].center.at(i)+mpp_data.obstacles[k].size.at(i)/2.;
 
-			mpp_data.gpu_v_min_ob[j]=v_min;
-			mpp_data.gpu_v_max_ob[j]=v_max;
-			j++;
-		}
-	}
 
 	cout <<"no. of obstacles:"<< mpp_data.obstacles.size()<<endl;
 
