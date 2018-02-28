@@ -15,7 +15,7 @@ using namespace flann;
 
 #define INF 99999999.0
 #define DIM_STATE 2
-#define MAX_ITER 10000
+#define MAX_ITER 2500
 #define MAX_EDGES 500 //limit max connections for a vertex
 #define MAX_CHILDREN 500 //limit max children for a vertex
 
@@ -502,7 +502,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 	//float num_step=10;
 	float steer_length=1.;
-	float ball_radius=2.5*steer_length;
+	float ball_radius=1.7*steer_length;
 	float gamma=1000;
 	float obs_resolution=0.1;
 	float epsilon=0.0;
@@ -533,40 +533,40 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				xRandom_state[i]=mpp_data.xInit_state[i]+2*urand;
 			}
 		}
-		else if ((rrg_data.xInit_id!=0)&&((urand>rrg_data.init_bias)&&(urand<rrg_data.init_bias+rrg_data.local_bias))&&rrg_data.goal_path.size()>0)
-		{
-
-			local_state_random =  int(uni_dis(gen)*rrg_data.goal_path.size());
-
-			if (local_state_random>=rrg_data.goal_path.size())
-			{
-				local_state_random=rrg_data.goal_path.size()-1;
-			}
-			local_state_id = rrg_data.goal_path.at(local_state_random);
-			local_state = rrg_data.states.at(local_state_id);
-
-			Region op_region;
-			op_region.center=local_state;
-			op_region.size={0.5,0.5};
-
-			while (true)
-			{
-				for(i=0;i<DIM_STATE;i++)
-				{
-					x_min=op_region.center.at(i)-op_region.size.at(i)/2.;
-					x_max=op_region.center.at(i)+op_region.size.at(i)/2.;
-					urand = uni_dis(gen);
-					xRandom_state[i]=x_min+(x_max-x_min)*urand;
-				}
-				collision_check=onObstacle(xRandom_state);
-
-				if(!collision_check)
-				{
-					//cout<<"local_bias point"<<local_state_random<<","<<rrg_data.goal_path.size()<<endl;
-					break;
-				}
-			}
-		}
+		// else if ((rrg_data.xInit_id!=0)&&((urand>rrg_data.init_bias)&&(urand<rrg_data.init_bias+rrg_data.local_bias))&&rrg_data.goal_path.size()>0)
+		// {
+    //
+		// 	local_state_random =  int(uni_dis(gen)*rrg_data.goal_path.size());
+    //
+		// 	if (local_state_random>=rrg_data.goal_path.size())
+		// 	{
+		// 		local_state_random=rrg_data.goal_path.size()-1;
+		// 	}
+		// 	local_state_id = rrg_data.goal_path.at(local_state_random);
+		// 	local_state = rrg_data.states.at(local_state_id);
+    //
+		// 	Region op_region;
+		// 	op_region.center=local_state;
+		// 	op_region.size={0.5,0.5};
+    //
+		// 	while (true)
+		// 	{
+		// 		for(i=0;i<DIM_STATE;i++)
+		// 		{
+		// 			x_min=op_region.center.at(i)-op_region.size.at(i)/2.;
+		// 			x_max=op_region.center.at(i)+op_region.size.at(i)/2.;
+		// 			urand = uni_dis(gen);
+		// 			xRandom_state[i]=x_min+(x_max-x_min)*urand;
+		// 		}
+		// 		collision_check=onObstacle(xRandom_state);
+    //
+		// 		if(!collision_check)
+		// 		{
+		// 			//cout<<"local_bias point"<<local_state_random<<","<<rrg_data.goal_path.size()<<endl;
+		// 			break;
+		// 		}
+		// 	}
+		// }
 		else
 		{
 			while(true)
@@ -588,8 +588,6 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		//float process_time=float(t3)-float(t1);
 		//cout<<"sampling time:"<<process_time<<endl;
 		//cout<<"xRandom_state:"<<xRandom_state[0]<<","<<xRandom_state[1]<<","<<xRandom_state[2]<<endl;
-
-
 
 		//----------------------- Extend Module -------------------------
 		if(rrg_data.xInit_id==0)
@@ -615,12 +613,11 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
   		query[0][i]=xRandom_state[i];
   	}
 
-  	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(8));
-
+  	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(16));
 
   	if(no_neighbors==0)
   	{
-  		no_neighbors=flann_ind->knnSearch(query, indices, dists, std::min(rrg_data.vertices_end,20), flann::SearchParams(8));
+  		no_neighbors=flann_ind->knnSearch(query, indices, dists, std::min(rrg_data.vertices_end,10), flann::SearchParams(16));
 			//cout<<"kn:"<<kn<<endl;
 			//no_neighbors=std::min(rrg_data.vertices_end,20);
 		}
@@ -865,29 +862,15 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				float *host_delta_J = new float[rrg_data.B.size()];
 				Blist_size=rrg_data.B.size();
 				//std::cout << "Bsize:" <<rrg_data.B.size()<< '\n';
-
 				//cout<<endl;
 				const int BLIST_BYTES=rrg_data.B.size()*sizeof(int);
 				const int DELTAJ_BYTES=rrg_data.B.size()*sizeof(float);
 			  cudaMalloc((void**) &device_Blist, BLIST_BYTES);
 				cudaMalloc((void**) &device_delta_J, DELTAJ_BYTES);
 
-
 				cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
 				// cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
 			  cudaMemcpy(device_Blist, &rrg_data.B[0], BLIST_BYTES, cudaMemcpyHostToDevice);
-
-
-				// if(Blist_size<1024)
-				// {
-				// 	nthreads=Blist_size;
-				// 	nblocks=1;
-				// }
-				// else
-				// {
-				// 	nblocks=(Blist_size+1023)/1024;
-				// 	nthreads=1024;
-				// }
 
 				nthreads=1;
 				nblocks=Blist_size;
@@ -921,7 +904,6 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				else
 				{
 					//cout<<"Policy evaluation start"<<endl;
-
 					// find cost to come value to initial vertex
 					if(rrg_data.xInit_id==0)
 					{
