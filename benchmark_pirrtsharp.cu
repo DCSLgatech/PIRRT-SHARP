@@ -15,7 +15,7 @@ using namespace flann;
 
 #define INF 99999999.0
 #define DIM_STATE 2
-#define MAX_ITER 60000
+#define MAX_ITER 10000
 #define MAX_EDGES 500 //limit max connections for a vertex
 #define MAX_CHILDREN 500 //limit max children for a vertex
 
@@ -475,8 +475,8 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	flann_ind=new flann::Index<flann::L2<float>>(data,flann::KDTreeIndexParams(4));
 	flann_ind->buildIndex();
 
-	flann::Matrix<int> indices(new int[150], 1,150);
-	flann::Matrix<float> dists(new float[150],1,150);
+	flann::Matrix<int> indices(new int[MAX_EDGES], 1,MAX_EDGES);
+	flann::Matrix<float> dists(new float[MAX_EDGES],1,MAX_EDGES);
 	flann::Matrix<float> query(new float[DIM_STATE],1,DIM_STATE);
 
 	Vertex *device_vertices;
@@ -497,19 +497,28 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 	//define batch size to decide when to call replanning
 	bool replan_flag=false;
-	int batch_size=MAX_ITER/5;
+	//int batch_size=MAX_ITER/10;
+	int batch_size=1;
 
 	//float num_step=10;
 	float steer_length=1.;
-	float ball_radius=1.1*steer_length;
+	float ball_radius=2.5*steer_length;
 	float gamma=1000;
 	float obs_resolution=0.1;
-	float epsilon=0.001;
+	float epsilon=0.0;
+
+	ofstream benchfile;
+	benchfile.open ("benchmark2d.txt",ios::app);
+
+	clock_t tstart=clock();
+	clock_t titer;
+	float process_time;
+	float bench_time=0.1;
 
 	//----------------------- Main Loop ----------------------------------------
 	for(int iter=0; iter<=max_iter; iter++)
 	{
-		//cout <<"*********iteration*********:"<<iter<<endl;
+		cout <<"*********iteration*********:"<<iter<<endl;
 
 		// ------------ random point generation --------------
 		t1=clock();
@@ -521,42 +530,43 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			for(i=0;i<DIM_STATE;i++)
 			{
 				urand = uni_dis(gen);
-				xRandom_state[i]=mpp_data.xInit_state[i]+urand;
+				xRandom_state[i]=mpp_data.xInit_state[i]+2*urand;
 			}
 		}
-		// else if ((rrg_data.xInit_id!=0)&&((urand>rrg_data.init_bias)&&(urand<rrg_data.init_bias+rrg_data.local_bias))&&rrg_data.goal_path.size()>0)
-		// {
-    //
-		// 	local_state_random =  int(uni_dis(gen)*rrg_data.goal_path.size());
-		// 	//cout<<"local_bias point"<<local_state_random<<","<<rrg_data.goal_path.size()<<endl;
-		// 	if (local_state_random>=rrg_data.goal_path.size())
-		// 	{
-		// 		local_state_random=rrg_data.goal_path.size()-1;
-		// 	}
-		// 	local_state_id = rrg_data.goal_path.at(local_state_random);
-		// 	local_state = rrg_data.states.at(local_state_id);
-    //
-		// 	Region op_region;
-		// 	op_region.center=local_state;
-		// 	op_region.size={0.5,0.5};
-    //
-		// 	while (true)
-		// 	{
-		// 		for(i=0;i<DIM_STATE;i++)
-		// 		{
-		// 			x_min=op_region.center.at(i)-op_region.size.at(i)/2.;
-		// 			x_max=op_region.center.at(i)+op_region.size.at(i)/2.;
-		// 			urand = uni_dis(gen);
-		// 			xRandom_state[i]=x_min+(x_max-x_min)*urand;
-		// 		}
-		// 		collision_check=onObstacle(xRandom_state,mpp_data);
-    //
-		// 		if(!collision_check)
-		// 		{
-		// 			break;
-		// 		}
-		// 	}
-		// }
+		else if ((rrg_data.xInit_id!=0)&&((urand>rrg_data.init_bias)&&(urand<rrg_data.init_bias+rrg_data.local_bias))&&rrg_data.goal_path.size()>0)
+		{
+
+			local_state_random =  int(uni_dis(gen)*rrg_data.goal_path.size());
+
+			if (local_state_random>=rrg_data.goal_path.size())
+			{
+				local_state_random=rrg_data.goal_path.size()-1;
+			}
+			local_state_id = rrg_data.goal_path.at(local_state_random);
+			local_state = rrg_data.states.at(local_state_id);
+
+			Region op_region;
+			op_region.center=local_state;
+			op_region.size={0.5,0.5};
+
+			while (true)
+			{
+				for(i=0;i<DIM_STATE;i++)
+				{
+					x_min=op_region.center.at(i)-op_region.size.at(i)/2.;
+					x_max=op_region.center.at(i)+op_region.size.at(i)/2.;
+					urand = uni_dis(gen);
+					xRandom_state[i]=x_min+(x_max-x_min)*urand;
+				}
+				collision_check=onObstacle(xRandom_state);
+
+				if(!collision_check)
+				{
+					//cout<<"local_bias point"<<local_state_random<<","<<rrg_data.goal_path.size()<<endl;
+					break;
+				}
+			}
+		}
 		else
 		{
 			while(true)
@@ -577,7 +587,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		//t3=clock();
 		//float process_time=float(t3)-float(t1);
 		//cout<<"sampling time:"<<process_time<<endl;
-		//cout<<"xRandom_state:"<<xRandom_state[0]<<","<<xRandom_state[1]<<endl;
+		//cout<<"xRandom_state:"<<xRandom_state[0]<<","<<xRandom_state[1]<<","<<xRandom_state[2]<<endl;
 
 
 
@@ -607,11 +617,14 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
   	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(8));
 
+
   	if(no_neighbors==0)
   	{
-  		flann_ind->knnSearch(query, indices, dists, 1, flann::SearchParams(8));
-  		no_neighbors++;
+  		no_neighbors=flann_ind->knnSearch(query, indices, dists, std::min(rrg_data.vertices_end,20), flann::SearchParams(8));
+			//cout<<"kn:"<<kn<<endl;
+			//no_neighbors=std::min(rrg_data.vertices_end,20);
 		}
+		//cout<<"no neighbors"<<no_neighbors<<endl;
   	float *np=flann_ind->getPoint(indices[0][0]);
   	//std::cout << "xnearest flann "<<indices[0][0]<<":"<<*np<<","<<*(np+1)<<endl;
 		xNearest_id=indices[0][0];
@@ -678,8 +691,9 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			xNew.c2g_value=xNew.c2g_value+rrg_data.gpu_vertices[xNearest_id].c2g_value;
 			xNew.parent_id=xNearest_id;
 
-			for (k=0;k<no_neighbors-1;k++)
+			for (k=0;k<no_neighbors;k++)
 			{
+				//cout<<"k:"<<k<<"no_neighbors:"<<no_neighbors<<endl;
 				xNear_id=indices[0][k];
 				xNear_state=rrg_data.states.at(xNear_id);
 
@@ -750,7 +764,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			{
 				newpoint[0][i]=xNew_state[i];
 			}
-			flann_ind->addPoints(newpoint,10);
+			flann_ind->addPoints(newpoint,2);
 
 			xNew_id=rrg_data.vertices_end-1;
 			//rrg_data.gpu_vertices[xNew.parent_id].children.push_back(xNew_id);
@@ -774,6 +788,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				}
 				if(equal)
 				{
+					cout<<"************************ first solution found ******************:"<<iter<<endl;
 					rrg_data.xInit_id=xNew_id;
 				}
 			}
@@ -816,10 +831,10 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		/*ball radius calculations*/
 		n=rrg_data.vertices_end;
 		new_ball_radius=std::min(steer_length,(float)pow((gamma*log(n)/(n*vball)),(1/d)));
-		if(new_ball_radius<ball_radius)
-		{
-			ball_radius=new_ball_radius;
-		}
+		// if(new_ball_radius<ball_radius)
+		// {
+		// 	ball_radius=new_ball_radius;
+		// }
 
 		//t2=clock();
 		//process_time=float(t2)-float(t3);
@@ -863,32 +878,21 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			  cudaMemcpy(device_Blist, &rrg_data.B[0], BLIST_BYTES, cudaMemcpyHostToDevice);
 
 
-				if(Blist_size<1024)
-				{
-					nthreads=Blist_size;
-					nblocks=1;
-				}
-				else
-				{
-					nblocks=(Blist_size+1023)/1024;
-					nthreads=1024;
-				}
-				// Search for better parents
-				cudaPolicyImprove<<<nblocks,nthreads>>>(device_vertices,device_Blist,device_states,device_delta_J);
-
-				// if(rrg_data.vertices_end<1024)
+				// if(Blist_size<1024)
 				// {
-				// 	nthreads=rrg_data.vertices_end-2;
+				// 	nthreads=Blist_size;
 				// 	nblocks=1;
 				// }
 				// else
 				// {
-				// 	nblocks=(rrg_data.vertices_end+1022)/1024;
+				// 	nblocks=(Blist_size+1023)/1024;
 				// 	nthreads=1024;
 				// }
-				// add/delete vertex (if any) to new/old parent's child list
-				cudaChildAdd<<<nblocks,nthreads>>>(device_vertices,device_Blist,Blist_size);
-				cudaChildDelete<<<nblocks,nthreads>>>(device_vertices,device_Blist,Blist_size);
+
+				nthreads=1;
+				nblocks=Blist_size;
+				// Search for better parents
+				cudaPolicyImprove<<<nblocks,nthreads>>>(device_vertices,device_Blist,device_states,device_delta_J);
 
 				cudaMemcpy(rrg_data.gpu_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
 				cudaMemcpy(host_delta_J, device_delta_J, DELTAJ_BYTES, cudaMemcpyDeviceToHost);
@@ -928,9 +932,11 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						xState_id=rrg_data.xInit_id;
 						J_init=0;
 						rrg_data.gpu_vertices[0].c2g_value=0.;
+						q1={xState_id};
 						while(xState_id!=0)
 						{
 							xState_parent_id=rrg_data.gpu_vertices[xState_id].parent_id;
+							q1.push_back(xState_parent_id);
 							temp=0;
 							for(k=0;k<DIM_STATE;k++)
 							{
@@ -941,7 +947,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 							xState_id=xState_parent_id;
 						}
 					}
-
+					rrg_data.goal_path=q1;
 					//t2=clock();
 					//process_time=float(t2)-float(t3);
 					//cout<<"PE1 time:"<<process_time<<endl;
@@ -950,7 +956,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					q1={0};
 					rrg_data.gpu_vertices[0].c2g_value=0;
 
-					cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
+					//cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
 					//cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
 
 					// starting from the goal vertex, with c2g_value =0, propogate the edge cost outward
@@ -960,28 +966,26 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						xState_id=q1.front();
 						q1.erase(q1.begin());
 						//xState=rrg_data.states.at(xState_id);
-
-
-							// nblocks=1;
-							// nthreads=rrg_data.gpu_vertices[xState_id].gpu_children_size;
-							// cout<<"no. children:"<<nthreads<<endl;
-							// cudaPolicyEvaluate<<<nblocks,nthreads>>>(device_vertices,device_states, xState_id);
-
-						for(i=0;i<rrg_data.gpu_vertices[xState_id].gpu_children_size;i++)
+						for(i=0;i<rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges_size;i++)
 						{
-							xState_children_id=rrg_data.gpu_vertices[xState_id].gpu_children[i];
-							temp=0;
-							for(k=0;k<DIM_STATE;k++)
+							//cout<<"xState_id:"<<xState_id<<"xNeigh_id:"<<rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges[i]<<endl;
+							int xNeigh_id=rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges[i];
+							if(rrg_data.gpu_vertices[xNeigh_id].parent_id==xState_id)
 							{
-								temp=temp + pow(rrg_data.gpu_states[xState_id*DIM_STATE+k]-rrg_data.gpu_states[xState_children_id*DIM_STATE+k],2);
-							}
-							temp=pow(temp,0.5);
-							rrg_data.gpu_vertices[xState_children_id].c2g_value=temp+rrg_data.gpu_vertices[xState_id].c2g_value;
-							if(rrg_data.gpu_vertices[xState_id].h_value + rrg_data.gpu_vertices[xState_id].c2g_value < J_init)
-							{
-								q1.push_back(xState_children_id);
-								//cout<<"q1 push_back:"<<xState_children_id<<endl;
-								B_list.push_back(xState_children_id);
+								xState_children_id=xNeigh_id;
+								temp=0;
+								for(k=0;k<DIM_STATE;k++)
+								{
+									temp=temp + pow(rrg_data.gpu_states[xState_id*DIM_STATE+k]-rrg_data.gpu_states[xState_children_id*DIM_STATE+k],2);
+								}
+								temp=pow(temp,0.5);
+								rrg_data.gpu_vertices[xState_children_id].c2g_value=temp+rrg_data.gpu_vertices[xState_id].c2g_value;
+								if(rrg_data.gpu_vertices[xState_id].h_value + rrg_data.gpu_vertices[xState_id].c2g_value < J_init)
+								{
+									q1.push_back(xState_children_id);
+									//cout<<"q1 push_back:"<<xState_children_id<<endl;
+									B_list.push_back(xState_children_id);
+								}
 							}
 						}
 					}
@@ -997,11 +1001,21 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			cudaFree(device_states);
 		}
 		replan_flag=false;
+
+		if(iter%1000==0)
+		{
+			titer=clock();
+			process_time=(float(titer)-float(tstart))/(pow(10.,6));
+			bench_time=bench_time+0.1;
+			benchfile<<iter<<","<<rrg_data.gpu_vertices[rrg_data.xInit_id].c2g_value<<","<<process_time<<endl;
+		}
+
 		//t2=clock();
 		//process_time=float(t2)-float(t1);
 		//cout<<"iteration time:"<<process_time<<endl;
 	}
 	return(rrg_data);
+	benchfile.close();
 }
 
 
