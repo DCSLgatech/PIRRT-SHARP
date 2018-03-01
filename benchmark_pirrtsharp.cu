@@ -15,7 +15,7 @@ using namespace flann;
 
 #define INF 99999999.0
 #define DIM_STATE 2
-#define MAX_ITER 2500
+#define MAX_ITER 10000
 #define MAX_EDGES 500 //limit max connections for a vertex
 #define MAX_CHILDREN 500 //limit max children for a vertex
 
@@ -60,8 +60,6 @@ struct Vertex
 	float h_value;
 	int parent_id;
 	int old_parent_id;
-	int gpu_children[MAX_CHILDREN];
-	int gpu_children_size;
 	int gpu_outgoing_edges[MAX_EDGES];
 	int gpu_outgoing_edges_size;
 };
@@ -70,7 +68,7 @@ struct Vertex
 struct RRG
 {
 	struct Vertex *gpu_vertices;
-	std::vector<vec_float> states;
+	//std::vector<vec_float> states;
 	float gpu_states[MAX_ITER*DIM_STATE];
 	int xInit_id;
 	float xInit_c2gvalue;
@@ -220,14 +218,24 @@ vec_states getPath(RRG rrg_data)
 	}
 
 	cout<<"min init val:"<<minc2g<<endl;
-	vec_float xState;
+	float xState[DIM_STATE];
+
 	while(xState_id!=0)
 	{
-		xState=rrg_data.states.at(xState_id);
-		path.push_back(xState);
+		for(int i=0;i<DIM_STATE;i++)
+		{
+			xState[i]=rrg_data.gpu_states[xState_id*DIM_STATE+i];
+		}
+		vec_float vec_xState(xState,xState+DIM_STATE);
+		path.push_back(vec_xState);
 		xState_id=rrg_data.gpu_vertices[xState_id].parent_id;
 	}
-	path.push_back(rrg_data.states.at(0));
+	for(int i=0;i<DIM_STATE;i++)
+	{
+		xState[i]=rrg_data.gpu_states[0*DIM_STATE+i];
+	}
+	vec_float vec_xState(xState,xState+DIM_STATE);
+	path.push_back(vec_xState);
 	return path;
 }
 
@@ -243,11 +251,23 @@ void writeSolution(vec_states path,RRG rrg_data)
 	}
 	myfile.close();
 	myfile.open ("states.txt");
-	for(int k=0;k<rrg_data.states.size();k++)
+	float xState[DIM_STATE];
+	float xParent[DIM_STATE];
+	for(int k=0;k<rrg_data.vertices_end;k++)
 	{
-		vec_float xState=rrg_data.states.at(k);
+		for(int i=0;i<DIM_STATE;i++)
+		{
+			xState[i]=rrg_data.gpu_states[k*DIM_STATE+i];
+		}
+		vec_float vec_xState(xState,xState+DIM_STATE);
+		//vec_float xState=rrg_data.states.at(k);
 		int xParent_id=rrg_data.gpu_vertices[k].parent_id;
-		vec_float xParent=rrg_data.states.at(xParent_id);
+		for(int i=0;i<DIM_STATE;i++)
+		{
+			xParent[i]=rrg_data.gpu_states[xParent_id*DIM_STATE+i];
+		}
+		vec_float vec_xParent(xParent,xParent+DIM_STATE);
+		//vec_float xParent=rrg_data.states.at(xParent_id);
 		myfile<<xState[0]<<","<<xState[1]<<","<<xParent[0]<<","<<xParent[1]<<endl;
 	}
 	myfile.close();
@@ -317,71 +337,28 @@ __global__ void cudaPolicyImprove(struct Vertex *device_vertices,int *device_Bli
 	device_delta_J[idx]=abs(device_vertices[xCurr_id].c2g_value-J);
 }
 
-// Add the new child vertex in the children list of the new parent
-__global__ void cudaChildAdd(struct Vertex *device_vertices,int* device_Blist,int Blist_size)
-{
-	int idx=threadIdx.x+blockDim.x*blockIdx.x;
-	int xCurr_id=device_Blist[idx];
-	for(int k=0;k<Blist_size;k++)
-	{
-		if((device_vertices[device_Blist[k]].parent_id==xCurr_id)&&(device_vertices[device_Blist[k]].parent_id!=device_vertices[device_Blist[k]].old_parent_id))
-		{
-			if(device_vertices[xCurr_id].gpu_children_size<MAX_CHILDREN)
-			{
-				device_vertices[xCurr_id].gpu_children[device_vertices[xCurr_id].gpu_children_size]=device_Blist[k];
-				device_vertices[xCurr_id].gpu_children_size++;
-			}
-		}
-	}
-}
-
-// delete the old child vertex from the children list of the old parent
-__global__ void cudaChildDelete(struct Vertex *device_vertices,int* device_Blist,int Blist_size)
-{
-	int idx=threadIdx.x+blockDim.x*blockIdx.x;
-	int xCurr_id=device_Blist[idx];
-	for(int i=0;i<Blist_size;i++)
-	{
-		if((device_vertices[device_Blist[i]].old_parent_id==xCurr_id)&&(device_vertices[device_Blist[i]].old_parent_id!=device_vertices[device_Blist[i]].parent_id))
-		{
-			for(int k=0;k<device_vertices[xCurr_id].gpu_children_size;k++)
-			{
-				if(device_vertices[xCurr_id].gpu_children[k]==device_Blist[i])
-				{
-					for(int j=k;j<device_vertices[xCurr_id].gpu_children_size-1;j++)
-					{
-						device_vertices[xCurr_id].gpu_children[j]=device_vertices[xCurr_id].gpu_children[j+1];
-					}
-					device_vertices[xCurr_id].gpu_children_size=device_vertices[xCurr_id].gpu_children_size-1;
-					device_vertices[device_Blist[i]].old_parent_id=-1;
-					break;
-				}
-			}
-		}
-	}
-}
 
 
-__global__ void cudaPolicyEvaluate(struct Vertex *device_vertices,float* device_states,int xParent_id)
-{
-	int idx=threadIdx.x+blockDim.x*blockIdx.x;
-	int xChild_id=device_vertices[xParent_id].gpu_children[idx];
-
-	float xChild_state[DIM_STATE],xParent_state[DIM_STATE];
-
-	float sum=0;
-
-	for(int k=0;k<DIM_STATE;k++)
-	{
-		xChild_state[k]=device_states[xChild_id*DIM_STATE+k];
-		xParent_state[k]=device_states[xParent_id*DIM_STATE+k];
-		sum=sum+((xChild_state[k]-xParent_state[k])*(xChild_state[k]-xParent_state[k]));
-	}
-	sum=pow(sum,0.5);
-
-	device_vertices[xChild_id].c2g_value=sum+device_vertices[xParent_id].c2g_value;
-
-}
+// __global__ void cudaPolicyEvaluate(struct Vertex *device_vertices,float* device_states,int xParent_id)
+// {
+// 	int idx=threadIdx.x+blockDim.x*blockIdx.x;
+// 	int xChild_id=device_vertices[xParent_id].gpu_children[idx];
+//
+// 	float xChild_state[DIM_STATE],xParent_state[DIM_STATE];
+//
+// 	float sum=0;
+//
+// 	for(int k=0;k<DIM_STATE;k++)
+// 	{
+// 		xChild_state[k]=device_states[xChild_id*DIM_STATE+k];
+// 		xParent_state[k]=device_states[xParent_id*DIM_STATE+k];
+// 		sum=sum+((xChild_state[k]-xParent_state[k])*(xChild_state[k]-xParent_state[k]));
+// 	}
+// 	sum=pow(sum,0.5);
+//
+// 	device_vertices[xChild_id].c2g_value=sum+device_vertices[xParent_id].c2g_value;
+//
+// }
 
 // Check of the given point is on obstacle
 bool onObstacle(float *xState)
@@ -430,7 +407,6 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	//---------Initialize RRG------------
 	Vertex xGoal;
 	xGoal.parent_id=0;
-	xGoal.gpu_children_size=0;
 	xGoal.gpu_outgoing_edges_size=0;
 	xGoal.c2g_value=0;
 	xGoal.h_value=computeCost(mpp_data.xGoal_state,mpp_data.xInit_state,DIM_STATE);
@@ -438,7 +414,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 	xGoal.id=rrg_data.vertices_end;
 	rrg_data.gpu_vertices[rrg_data.vertices_end]=xGoal;
-	rrg_data.states.push_back(mpp_data.xGoal_state);
+	//rrg_data.states.push_back(mpp_data.xGoal_state);
 	for(int i=0;i<DIM_STATE;i++)
 	{
 		rrg_data.gpu_states[i]=mpp_data.xGoal_state[i];
@@ -450,9 +426,9 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	float xRandom_state[DIM_STATE];
 	float edir[DIM_STATE];
 	int B_size=0;
-	int xNearest_id,local_state_random,local_state_id,no_neighbors,xNear_id,xNew_id,xHead_id;
+	int xNearest_id,local_state_random,local_state_id,no_neighbors,xNear_id,xNew_id,xHead_id,xNeigh_id;
 	int n,xState_id,i,nthreads,nblocks,k;
-	vec_float xNearest_state,local_state,xNear_state,xState;
+	vec_float local_state,xState;
 	float urand,x_min,x_max,dist,temp_cost,f_value,c2g_init,vball,d,new_ball_radius,kmul;
 	bool collision_check;
 	Vertex xNew;
@@ -463,7 +439,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	vec_float xCurr_state,xNeigh_state;
 	vec_int xSucc_list,old_parent_children,q,Near_list,B_list,q1,closed_list;
 	float x_curr[DIM_STATE];
-	float xNew_state[DIM_STATE];
+	float xNew_state[DIM_STATE],xNearest_state[DIM_STATE],xNear_state[DIM_STATE];
 
 	clock_t t1,t2,t3;
 
@@ -613,11 +589,11 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
   		query[0][i]=xRandom_state[i];
   	}
 
-  	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(16));
+  	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(8));
 
   	if(no_neighbors==0)
   	{
-  		no_neighbors=flann_ind->knnSearch(query, indices, dists, std::min(rrg_data.vertices_end,10), flann::SearchParams(16));
+  		no_neighbors=flann_ind->knnSearch(query, indices, dists, std::min(rrg_data.vertices_end,5), flann::SearchParams(8));
 			//cout<<"kn:"<<kn<<endl;
 			//no_neighbors=std::min(rrg_data.vertices_end,20);
 		}
@@ -625,7 +601,10 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
   	float *np=flann_ind->getPoint(indices[0][0]);
   	//std::cout << "xnearest flann "<<indices[0][0]<<":"<<*np<<","<<*(np+1)<<endl;
 		xNearest_id=indices[0][0];
-  	xNearest_state=rrg_data.states.at(xNearest_id);
+		for(i=0;i<DIM_STATE;i++)
+		{
+			xNearest_state[i]=rrg_data.gpu_states[xNearest_id*DIM_STATE+i];
+		}
 
 		dist=0;
 		for(i=0;i<DIM_STATE;i++)
@@ -672,9 +651,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			}
 			//cout<<"xSteered:";
 			//printVector(xNew_state);
-
-			xNew.id=0;
-			xNew.gpu_children_size=0;
+			xNew.id=rrg_data.vertices_end;
 			xNew.gpu_outgoing_edges_size=0;
 			xNew.h_value=0;
 			xNew.c2g_value=0;
@@ -688,11 +665,24 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			xNew.c2g_value=xNew.c2g_value+rrg_data.gpu_vertices[xNearest_id].c2g_value;
 			xNew.parent_id=xNearest_id;
 
-			for (k=0;k<no_neighbors;k++)
+			if(rrg_data.gpu_vertices[xNearest_id].gpu_outgoing_edges_size<MAX_EDGES)
+			{
+				xNew.gpu_outgoing_edges[xNew.gpu_outgoing_edges_size]=xNearest_id;
+				xNew.gpu_outgoing_edges_size++;
+				rrg_data.gpu_vertices[xNearest_id].gpu_outgoing_edges[rrg_data.gpu_vertices[xNearest_id].gpu_outgoing_edges_size]=xNew.id;
+				rrg_data.gpu_vertices[xNearest_id].gpu_outgoing_edges_size++;
+			}
+
+			//************* neighbor check
+			for (k=1;k<no_neighbors;k++)
 			{
 				//cout<<"k:"<<k<<"no_neighbors:"<<no_neighbors<<endl;
 				xNear_id=indices[0][k];
-				xNear_state=rrg_data.states.at(xNear_id);
+				for(i=0;i<DIM_STATE;i++)
+				{
+					xNear_state[i]=rrg_data.gpu_states[xNear_id*DIM_STATE+i];
+				}
+				//xNear_state=rrg_data.states.at(xNear_id);
 
 				dist=0;
 				for(i=0;i<DIM_STATE;i++)
@@ -737,19 +727,20 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						xNew.old_parent_id=xNear_id;
 					}
 					//xNew.outgoing_edges.push_back(xNear_id);
-					if(xNew.gpu_outgoing_edges_size<MAX_EDGES)
+					if((xNew.gpu_outgoing_edges_size<MAX_EDGES)&&(rrg_data.gpu_vertices[xNear_id].gpu_outgoing_edges_size<MAX_EDGES))
 					{
 						xNew.gpu_outgoing_edges[xNew.gpu_outgoing_edges_size]=xNear_id;
 						xNew.gpu_outgoing_edges_size++;
+						rrg_data.gpu_vertices[xNear_id].gpu_outgoing_edges[rrg_data.gpu_vertices[xNear_id].gpu_outgoing_edges_size]=xNew.id;
+						rrg_data.gpu_vertices[xNear_id].gpu_outgoing_edges_size++;
 					}
 				}
 			}
 
-			xNew.id=rrg_data.vertices_end;
 			//cout<<"vertices_end:"<<rrg_data.vertices_end<<endl;
 			rrg_data.gpu_vertices[rrg_data.vertices_end]=xNew;
-			vec_float vec_xNew_state(xNew_state,xNew_state+DIM_STATE);
-			rrg_data.states.push_back(vec_xNew_state);
+			//vec_float vec_xNew_state(xNew_state,xNew_state+DIM_STATE);
+			//rrg_data.states.push_back(vec_xNew_state);
 			for(i=0;i<DIM_STATE;i++)
 			{
 				rrg_data.gpu_states[rrg_data.vertices_end*DIM_STATE+i]=xNew_state[i];
@@ -763,14 +754,9 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			}
 			flann_ind->addPoints(newpoint,2);
 
-			xNew_id=rrg_data.vertices_end-1;
+			//xNew_id=rrg_data.vertices_end-1;
 			//rrg_data.gpu_vertices[xNew.parent_id].children.push_back(xNew_id);
-			//xNew_parent_id=xNew.parent_id;
-			if(rrg_data.gpu_vertices[xNew.parent_id].gpu_children_size<MAX_CHILDREN)
-			{
-				rrg_data.gpu_vertices[xNew.parent_id].gpu_children[rrg_data.gpu_vertices[xNew.parent_id].gpu_children_size]=xNew_id;
-				rrg_data.gpu_vertices[xNew.parent_id].gpu_children_size++;
-			}
+			//xNew_parent_id=xNew.parent_id;./a
 
 			if(rrg_data.xInit_id==0)
 			{
@@ -786,25 +772,25 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				if(equal)
 				{
 					cout<<"************************ first solution found ******************:"<<iter<<endl;
-					rrg_data.xInit_id=xNew_id;
+					rrg_data.xInit_id=xNew.id;
 				}
 			}
 
 			if ((xNew.h_value<0.5)&& (xNew.c2g_value<rrg_data.xInit_c2gvalue))
 			{
 				rrg_data.xInit_c2gvalue=xNew.c2g_value;
-				rrg_data.xInit_list.push_back(xNew_id);
+				rrg_data.xInit_list.push_back(xNew.id);
 			}
 
-			for(k=0;k<xNew.gpu_outgoing_edges_size;k++)
-			{
-				xHead_id=xNew.gpu_outgoing_edges[k];
-				if(rrg_data.gpu_vertices[xHead_id].gpu_outgoing_edges_size<MAX_EDGES)
-				{
-					rrg_data.gpu_vertices[xHead_id].gpu_outgoing_edges[rrg_data.gpu_vertices[xHead_id].gpu_outgoing_edges_size]=xNew_id;
-					rrg_data.gpu_vertices[xHead_id].gpu_outgoing_edges_size++;
-				}
-			}
+			// for(k=0;k<xNew.gpu_outgoing_edges_size;k++)
+			// {
+			// 	xHead_id=xNew.gpu_outgoing_edges[k];
+			// 	if(rrg_data.gpu_vertices[xHead_id].gpu_outgoing_edges_size<MAX_EDGES)
+			// 	{
+			// 		rrg_data.gpu_vertices[xHead_id].gpu_outgoing_edges[rrg_data.gpu_vertices[xHead_id].gpu_outgoing_edges_size]=xNew_id;
+			// 		rrg_data.gpu_vertices[xHead_id].gpu_outgoing_edges_size++;
+			// 	}
+			// }
 
 			f_value = rrg_data.gpu_vertices[xNew.parent_id].h_value+rrg_data.gpu_vertices[xNew.parent_id].c2g_value;
 
@@ -820,7 +806,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			/*promising verteices included for PI procedures*/
 			if(f_value<c2g_init)
 			{
-				rrg_data.B.push_back(xNew_id);
+				rrg_data.B.push_back(xNew.id);
 
 			}
 		}
@@ -828,10 +814,10 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		/*ball radius calculations*/
 		n=rrg_data.vertices_end;
 		new_ball_radius=std::min(steer_length,(float)pow((gamma*log(n)/(n*vball)),(1/d)));
-		// if(new_ball_radius<ball_radius)
-		// {
-		// 	ball_radius=new_ball_radius;
-		// }
+		if(new_ball_radius<ball_radius)
+		{
+			ball_radius=new_ball_radius;
+		}
 
 		//t2=clock();
 		//process_time=float(t2)-float(t3);
@@ -853,7 +839,6 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 
 			//cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
 			cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
-
 
 			//cout<<"start replanning"<<endl;
 			while(true)
@@ -951,7 +936,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						for(i=0;i<rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges_size;i++)
 						{
 							//cout<<"xState_id:"<<xState_id<<"xNeigh_id:"<<rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges[i]<<endl;
-							int xNeigh_id=rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges[i];
+							xNeigh_id=rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges[i];
 							if(rrg_data.gpu_vertices[xNeigh_id].parent_id==xState_id)
 							{
 								xState_children_id=xNeigh_id;
@@ -1044,7 +1029,7 @@ int main()
 	t2=clock();
 	float process_time=float(t2)-float(t1);
 	cout<<"time:"<<process_time<<endl;
-	cout<<"no of vertices:"<<rrg_data.states.size()<<endl;
+	//cout<<"no of vertices:"<<rrg_data.states.size()<<endl;
 	cout<<"xInit_id:"<<rrg_data.xInit_id<<endl;
 	vec_states path = getPath(rrg_data);
 
