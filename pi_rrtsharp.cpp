@@ -57,17 +57,17 @@ struct Vertex
 	float h_value;
 	int parent_id;
 	int old_parent_id;
-	int gpu_outgoing_edges[MAX_EDGES];
-	float gpu_edge_cost[MAX_EDGES];
-	int gpu_outgoing_edges_size;
+	int outgoing_edges[MAX_EDGES];
+	float edge_cost[MAX_EDGES];
+	int outgoing_edges_size;
 };
 
 // Graph structure, stored as a array of Vertices
 struct RRG
 {
-	struct Vertex *gpu_vertices;
+	struct Vertex *vertices;
 	//std::vector<vec_float> states;
-	float gpu_states[MAX_ITER*DIM_STATE];
+	float states[MAX_ITER*DIM_STATE];
 	int xInit_id;
 	float xInit_c2gvalue;
 	float init_bias;
@@ -78,85 +78,6 @@ struct RRG
 	vec_int goal_path;
 };
 
-
-//------------------- Vector Operation Functions-----------------
-float Norm(vec_float vec)
-{
-	float norm=0;
-	for(int i=0; i<vec.size(); i++)
-	{
-		norm=norm+(vec[i]*vec[i]);
-	}
-	return pow(norm,0.5);
-}
-
-vec_float subVector(vec_float v1, vec_float v2, int dim_state)
-{
-	vec_float vec;
-	//std :: transform(v1.begin(),v1.end(),v2.begin(),vec.begin(),std::minus<float>());
-	for(int i=0;i<v1.size();i++)
-	{
-		vec.push_back(v1[i]-v2[i]);
-	}
-	return(vec);
-}
-
-vec_float addVector(vec_float v1,vec_float v2,int dim_state)
-{
-	vec_float vec;
-	//std :: transform(v1.begin(),v1.end(),v2.begin(),vec.begin(),std::plus<float>());
-	for(int i=0;i<v1.size();i++)
-	{
-		vec.push_back(v1[i]+v2[i]);
-	}
-	return(vec);
-}
-
-vec_float mulVector(vec_float v,float scalar)
-{
-	for(int k=0;k<v.size();k++)
-	{
-		v[k]=v[k]*scalar;
-	}
-	return(v);
-}
-
-void printVector(vec_float vec)
-{
-	for(int k=0;k<vec.size();k++)
-	{
-		cout<<vec.at(k)<<",";
-	}
-	cout<<endl;
-}
-
-void printVectorInt(vec_int vec)
-{
-	for(int k=0;k<vec.size();k++)
-	{
-		cout<<vec.at(k)<<",";
-	}
-	cout<<endl;
-}
-
-float computeCost(vec_float xFrom_state,vec_float xTo_state,int dim_state)
-{
-	return Norm(subVector(xFrom_state,xTo_state,dim_state));
-}
-
-bool equalVector(vec_float v1,vec_float v2)
-{
-	bool equal=true;
-	for(int k=0;k<v1.size();k++)
-	{
-		if(v1.at(k)!=v2.at(k))
-		{
-			equal=false;
-			return equal;
-		}
-	}
-	return equal;
-}
 
 //functions to get and visualize the result/path
 vec_states getPath(RRG rrg_data)
@@ -169,10 +90,10 @@ vec_states getPath(RRG rrg_data)
 	for(int i=0;i<rrg_data.xInit_list.size();i++)
 	{
 		xid=rrg_data.xInit_list.at(i);
-		cout<<"c2g init values:"<<rrg_data.gpu_vertices[xid].c2g_value<<endl;
-		if(rrg_data.gpu_vertices[xid].c2g_value<minc2g)		{
+		cout<<"c2g init values:"<<rrg_data.vertices[xid].c2g_value<<endl;
+		if(rrg_data.vertices[xid].c2g_value<minc2g)		{
 			xState_id=xid;
-			minc2g=rrg_data.gpu_vertices[xid].c2g_value;
+			minc2g=rrg_data.vertices[xid].c2g_value;
 		}
 	}
 
@@ -183,15 +104,15 @@ vec_states getPath(RRG rrg_data)
 	{
 		for(int i=0;i<DIM_STATE;i++)
 		{
-			xState[i]=rrg_data.gpu_states[xState_id*DIM_STATE+i];
+			xState[i]=rrg_data.states[xState_id*DIM_STATE+i];
 		}
 		vec_float vec_xState(xState,xState+DIM_STATE);
 		path.push_back(vec_xState);
-		xState_id=rrg_data.gpu_vertices[xState_id].parent_id;
+		xState_id=rrg_data.vertices[xState_id].parent_id;
 	}
 	for(int i=0;i<DIM_STATE;i++)
 	{
-		xState[i]=rrg_data.gpu_states[0*DIM_STATE+i];
+		xState[i]=rrg_data.states[0*DIM_STATE+i];
 	}
 	vec_float vec_xState(xState,xState+DIM_STATE);
 	path.push_back(vec_xState);
@@ -205,9 +126,23 @@ void writeSolution(vec_states path,RRG rrg_data)
 	for(int k=0;k<path.size();k++)
 	{
 		vec_float xState=path.at(k);
-		printVector(xState);
-		myfile<<xState[0]<<","<<xState[1]<<endl;
+		for(int i=0;i<DIM_STATE;i++)
+		{
+			if(i==DIM_STATE-1)
+			{
+				cout<<xState[i];
+				myfile<<xState[i];
+			}
+			else
+			{
+				cout<<xState[i]<<",";
+				myfile<<xState[i]<<",";
+			}
+		}
+		cout<<endl;
+		myfile<<endl;
 	}
+
 	myfile.close();
 	myfile.open ("states.txt");
 	float xState[DIM_STATE];
@@ -216,18 +151,28 @@ void writeSolution(vec_states path,RRG rrg_data)
 	{
 		for(int i=0;i<DIM_STATE;i++)
 		{
-			xState[i]=rrg_data.gpu_states[k*DIM_STATE+i];
+			xState[i]=rrg_data.states[k*DIM_STATE+i];
+			myfile<<xState[i]<<",";
 		}
 		vec_float vec_xState(xState,xState+DIM_STATE);
 		//vec_float xState=rrg_data.states.at(k);
-		int xParent_id=rrg_data.gpu_vertices[k].parent_id;
+		int xParent_id=rrg_data.vertices[k].parent_id;
 		for(int i=0;i<DIM_STATE;i++)
 		{
-			xParent[i]=rrg_data.gpu_states[xParent_id*DIM_STATE+i];
+			xParent[i]=rrg_data.states[xParent_id*DIM_STATE+i];
+			if(i==DIM_STATE-1)
+			{
+				myfile<<xParent[i];
+			}
+			else
+			{
+				myfile<<xParent[i]<<",";
+			}
 		}
+		myfile<<endl;
 		vec_float vec_xParent(xParent,xParent+DIM_STATE);
 		//vec_float xParent=rrg_data.states.at(xParent_id);
-		myfile<<xState[0]<<","<<xState[1]<<","<<xParent[0]<<","<<xParent[1]<<endl;
+		
 	}
 	myfile.close();
 }
@@ -282,14 +227,19 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	//-----------------------------------Initialize RRG----------------------------------------
 	Vertex xGoal;
 	xGoal.parent_id=0;
-	xGoal.gpu_outgoing_edges_size=0;
+	xGoal.outgoing_edges_size=0;
 	xGoal.c2g_value=0;
-	xGoal.h_value=computeCost(mpp_data.xGoal_state,mpp_data.xInit_state,DIM_STATE);
+	xGoal.h_value=0;
+	for(int j=0;j<DIM_STATE;j++)
+	{
+		xGoal.h_value=xGoal.h_value+pow(mpp_data.xInit_state[j]-mpp_data.xGoal_state[j],2);
+	}
+	xGoal.h_value=pow(xGoal.h_value,0.5);
 	xGoal.id=rrg_data.vertices_end;
-	rrg_data.gpu_vertices[rrg_data.vertices_end]=xGoal;
+	rrg_data.vertices[rrg_data.vertices_end]=xGoal;
 	for(int i=0;i<DIM_STATE;i++)
 	{
-		rrg_data.gpu_states[i]=mpp_data.xGoal_state[i];
+		rrg_data.states[i]=mpp_data.xGoal_state[i];
 	}
 	rrg_data.vertices_end=rrg_data.vertices_end+1;
 
@@ -429,7 +379,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		xNearest_id=indices[0][0];
 		for(i=0;i<DIM_STATE;i++)
 		{
-			xNearest_state[i]=rrg_data.gpu_states[xNearest_id*DIM_STATE+i];
+			xNearest_state[i]=rrg_data.states[xNearest_id*DIM_STATE+i];
 		}
 
 		dist=0;
@@ -477,7 +427,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			}
 			
 			xNew.id=rrg_data.vertices_end;
-			xNew.gpu_outgoing_edges_size=0;
+			xNew.outgoing_edges_size=0;
 			xNew.h_value=0;
 			edge_cost=0;
 			for(i=0;i<DIM_STATE;i++)
@@ -487,18 +437,18 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			}
 			xNew.h_value=pow(xNew.h_value,0.5);
 			edge_cost=pow(edge_cost,0.5);
-			xNew.c2g_value=edge_cost+rrg_data.gpu_vertices[xNearest_id].c2g_value;
+			xNew.c2g_value=edge_cost+rrg_data.vertices[xNearest_id].c2g_value;
 			xNew.parent_id=xNearest_id;
 
-			if(rrg_data.gpu_vertices[xNearest_id].gpu_outgoing_edges_size<MAX_EDGES)
+			if(rrg_data.vertices[xNearest_id].outgoing_edges_size<MAX_EDGES)
 			{
-				xNew.gpu_outgoing_edges[xNew.gpu_outgoing_edges_size]=xNearest_id;
-				xNew.gpu_edge_cost[xNew.gpu_outgoing_edges_size]=edge_cost;
-				xNew.gpu_outgoing_edges_size++;
+				xNew.outgoing_edges[xNew.outgoing_edges_size]=xNearest_id;
+				xNew.edge_cost[xNew.outgoing_edges_size]=edge_cost;
+				xNew.outgoing_edges_size++;
 
-				rrg_data.gpu_vertices[xNearest_id].gpu_outgoing_edges[rrg_data.gpu_vertices[xNearest_id].gpu_outgoing_edges_size]=xNew.id;
-				rrg_data.gpu_vertices[xNearest_id].gpu_edge_cost[rrg_data.gpu_vertices[xNearest_id].gpu_outgoing_edges_size]=edge_cost;
-				rrg_data.gpu_vertices[xNearest_id].gpu_outgoing_edges_size++;
+				rrg_data.vertices[xNearest_id].outgoing_edges[rrg_data.vertices[xNearest_id].outgoing_edges_size]=xNew.id;
+				rrg_data.vertices[xNearest_id].edge_cost[rrg_data.vertices[xNearest_id].outgoing_edges_size]=edge_cost;
+				rrg_data.vertices[xNearest_id].outgoing_edges_size++;
 			}
 
 			//--------------- neighbor check ---------------------
@@ -508,7 +458,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				xNear_id=indices[0][k];
 				for(i=0;i<DIM_STATE;i++)
 				{
-					xNear_state[i]=rrg_data.gpu_states[xNear_id*DIM_STATE+i];
+					xNear_state[i]=rrg_data.states[xNear_id*DIM_STATE+i];
 				}
 				//xNear_state=rrg_data.states.at(xNear_id);
 
@@ -546,7 +496,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						edge_cost=edge_cost+(xNew_state[i]-xNear_state[i])*(xNew_state[i]-xNear_state[i]);
 					}
 					edge_cost=pow(edge_cost,0.5);
-					temp_cost=edge_cost+rrg_data.gpu_vertices[xNear_id].c2g_value;
+					temp_cost=edge_cost+rrg_data.vertices[xNear_id].c2g_value;
 
 					if(xNew.c2g_value>temp_cost)
 					{
@@ -555,27 +505,27 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						xNew.old_parent_id=xNear_id;
 					}
 					//xNew.outgoing_edges.push_back(xNear_id);
-					if((xNew.gpu_outgoing_edges_size<MAX_EDGES)&&(rrg_data.gpu_vertices[xNear_id].gpu_outgoing_edges_size<MAX_EDGES))
+					if((xNew.outgoing_edges_size<MAX_EDGES)&&(rrg_data.vertices[xNear_id].outgoing_edges_size<MAX_EDGES))
 					{
-						xNew.gpu_outgoing_edges[xNew.gpu_outgoing_edges_size]=xNear_id;
-						xNew.gpu_edge_cost[xNew.gpu_outgoing_edges_size]=edge_cost;
-						xNew.gpu_outgoing_edges_size++;
+						xNew.outgoing_edges[xNew.outgoing_edges_size]=xNear_id;
+						xNew.edge_cost[xNew.outgoing_edges_size]=edge_cost;
+						xNew.outgoing_edges_size++;
 
-						rrg_data.gpu_vertices[xNear_id].gpu_outgoing_edges[rrg_data.gpu_vertices[xNear_id].gpu_outgoing_edges_size]=xNew.id;
-						rrg_data.gpu_vertices[xNear_id].gpu_edge_cost[rrg_data.gpu_vertices[xNear_id].gpu_outgoing_edges_size]=edge_cost;
-						rrg_data.gpu_vertices[xNear_id].gpu_outgoing_edges_size++;
+						rrg_data.vertices[xNear_id].outgoing_edges[rrg_data.vertices[xNear_id].outgoing_edges_size]=xNew.id;
+						rrg_data.vertices[xNear_id].edge_cost[rrg_data.vertices[xNear_id].outgoing_edges_size]=edge_cost;
+						rrg_data.vertices[xNear_id].outgoing_edges_size++;
 					}
 				}
 			}
 
-			if(xNew.gpu_outgoing_edges_size>0)
+			if(xNew.outgoing_edges_size>0)
 			{
 				
-				rrg_data.gpu_vertices[rrg_data.vertices_end]=xNew;
+				rrg_data.vertices[rrg_data.vertices_end]=xNew;
 				
 				for(i=0;i<DIM_STATE;i++)
 				{
-					rrg_data.gpu_states[rrg_data.vertices_end*DIM_STATE+i]=xNew_state[i];
+					rrg_data.states[rrg_data.vertices_end*DIM_STATE+i]=xNew_state[i];
 				}
 				rrg_data.vertices_end=rrg_data.vertices_end+1;
 				// add new point to flann index
@@ -610,7 +560,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					rrg_data.xInit_list.push_back(xNew.id);
 				}
 
-				f_value = rrg_data.gpu_vertices[xNew.parent_id].h_value+rrg_data.gpu_vertices[xNew.parent_id].c2g_value;
+				f_value = rrg_data.vertices[xNew.parent_id].h_value+rrg_data.vertices[xNew.parent_id].c2g_value;
 
 				if(rrg_data.xInit_id==0)
 				{
@@ -618,7 +568,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				}
 				else
 				{
-					c2g_init=rrg_data.gpu_vertices[rrg_data.xInit_id].c2g_value;
+					c2g_init=rrg_data.vertices[rrg_data.xInit_id].c2g_value;
 				}
 				
 				// --- promising verteices included for PI procedures ---
@@ -653,20 +603,20 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				for(int curr_vert=0;curr_vert<rrg_data.B.size();curr_vert++)
 				{
 					xCurr_id=rrg_data.B[curr_vert];
-					xSucc_list=rrg_data.gpu_vertices[xCurr_id].gpu_outgoing_edges;
-					J=rrg_data.gpu_vertices[xCurr_id].c2g_value;
+					xSucc_list=rrg_data.vertices[xCurr_id].outgoing_edges;
+					J=rrg_data.vertices[xCurr_id].c2g_value;
 
 					for(k=0;k<DIM_STATE;k++)
 					{
-						xCurr_state[k]=rrg_data.gpu_states[xCurr_id*DIM_STATE+k];
+						xCurr_state[k]=rrg_data.states[xCurr_id*DIM_STATE+k];
 					}
 					// cout<<"chosing vert"<<endl;
-					for(i=0;i<rrg_data.gpu_vertices[xCurr_id].gpu_outgoing_edges_size;i++)
+					for(i=0;i<rrg_data.vertices[xCurr_id].outgoing_edges_size;i++)
 					{
 						xNeigh_id=xSucc_list[i];
 						for(k=0;k<DIM_STATE;k++)
 						{
-							xNeigh_state[k]=rrg_data.gpu_states[xNeigh_id*DIM_STATE+k];
+							xNeigh_state[k]=rrg_data.states[xNeigh_id*DIM_STATE+k];
 						}
 						edge_cost=0;
 						for(k=0;k<DIM_STATE;k++)
@@ -674,17 +624,17 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 							edge_cost=edge_cost+(xNeigh_state[k]-xCurr_state[k])*(xNeigh_state[k]-xCurr_state[k]);
 						}
 						edge_cost=pow(edge_cost,0.5);
-						temp_cost=edge_cost+rrg_data.gpu_vertices[xNeigh_id].c2g_value;
+						temp_cost=edge_cost+rrg_data.vertices[xNeigh_id].c2g_value;
 						if(J>temp_cost)
 						{
 							J=temp_cost;
 							// xCurr_parent_id=xNeigh_id;
-							rrg_data.gpu_vertices[xCurr_id].parent_id=xNeigh_id;
+							rrg_data.vertices[xCurr_id].parent_id=xNeigh_id;
 						}
 					}
-					if(abs(rrg_data.gpu_vertices[xCurr_id].c2g_value-J)>delta_J)
+					if(abs(rrg_data.vertices[xCurr_id].c2g_value-J)>delta_J)
 					{
-						delta_J=abs(rrg_data.gpu_vertices[xCurr_id].c2g_value-J);
+						delta_J=abs(rrg_data.vertices[xCurr_id].c2g_value-J);
 					}
 				}				
 				
@@ -705,7 +655,6 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				}
 				else
 				{
-					//cout<<"Policy evaluation start"<<endl;
 					// find cost to come value to initial vertex
 					if(rrg_data.xInit_id==0)
 					{
@@ -715,16 +664,16 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					{
 						xState_id=rrg_data.xInit_id;
 						J_init=0;
-						rrg_data.gpu_vertices[0].c2g_value=0.;
+						rrg_data.vertices[0].c2g_value=0.;
 						q1={xState_id};
 						while(xState_id!=0)
 						{
-							xState_parent_id=rrg_data.gpu_vertices[xState_id].parent_id;
+							xState_parent_id=rrg_data.vertices[xState_id].parent_id;
 							q1.push_back(xState_parent_id);
 							temp=0;
 							for(k=0;k<DIM_STATE;k++)
 							{
-								temp=temp + pow(rrg_data.gpu_states[xState_id*DIM_STATE+k]-rrg_data.gpu_states[xState_parent_id*DIM_STATE+k],2);
+								temp=temp + pow(rrg_data.states[xState_id*DIM_STATE+k]-rrg_data.states[xState_parent_id*DIM_STATE+k],2);
 							}
 							temp=pow(temp,0.5);
 							J_init=J_init+temp;
@@ -732,16 +681,11 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						}
 					}
 					rrg_data.goal_path=q1;
-					//t2=clock();
-					//process_time=float(t2)-float(t3);
-					//cout<<"PE1 time:"<<process_time<<endl;
+		
 
 					B_list={0};
 					q1={0};
-					rrg_data.gpu_vertices[0].c2g_value=0;
-
-					//cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
-					//cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
+					rrg_data.vertices[0].c2g_value=0;
 
 					// starting from the goal vertex, with c2g_value =0, propogate the edge cost outward
 					// to the children, prune the B list to promising vertices
@@ -750,16 +694,16 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						xState_id=q1.front();
 						q1.erase(q1.begin());
 						//xState=rrg_data.states.at(xState_id);
-						xSucc_list=rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges;
-						inclusion_check=rrg_data.gpu_vertices[xState_id].h_value + rrg_data.gpu_vertices[xState_id].c2g_value < J_init;
+						xSucc_list=rrg_data.vertices[xState_id].outgoing_edges;
+						inclusion_check=rrg_data.vertices[xState_id].h_value + rrg_data.vertices[xState_id].c2g_value < J_init;
 
-						for(i=0;i<rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges_size;i++)
+						for(i=0;i<rrg_data.vertices[xState_id].outgoing_edges_size;i++)
 						{
-							//cout<<"xState_id:"<<xState_id<<"xNeigh_id:"<<rrg_data.gpu_vertices[xState_id].gpu_outgoing_edges[i]<<endl;
+							//cout<<"xState_id:"<<xState_id<<"xNeigh_id:"<<rrg_data.vertices[xState_id].outgoing_edges[i]<<endl;
 							xNeigh_id=xSucc_list[i];
-							if(rrg_data.gpu_vertices[xNeigh_id].parent_id==xState_id)
+							if(rrg_data.vertices[xNeigh_id].parent_id==xState_id)
 							{
-								rrg_data.gpu_vertices[xNeigh_id].c2g_value=rrg_data.gpu_vertices[xState_id].gpu_edge_cost[i]+rrg_data.gpu_vertices[xState_id].c2g_value;
+								rrg_data.vertices[xNeigh_id].c2g_value=rrg_data.vertices[xState_id].edge_cost[i]+rrg_data.vertices[xState_id].c2g_value;
 
 								if(inclusion_check)
 								{
@@ -776,12 +720,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		}
 		replan_flag=false;			
 	}
-
-	
-	
-
 	return(rrg_data);
-	
 }
 
 
@@ -817,7 +756,7 @@ int main()
 	rrg_data.init_bias=0.05;
 	rrg_data.local_bias=0.1;
 	rrg_data.xInit_c2gvalue=INF;
-	rrg_data.gpu_vertices=new struct Vertex[MAX_ITER];
+	rrg_data.vertices=new struct Vertex[MAX_ITER];
 
 	//alg.printParams(rrg_data);
 
