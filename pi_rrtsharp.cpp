@@ -361,6 +361,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				}
 			}
 		}
+
 		// Finding nearest neighbor using FLANN
   		for(i=0;i<DIM_STATE;i++)
   		{
@@ -487,7 +488,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						break;
 					}
 				}
-
+				// if no collision, make the edge connection with the neighbor
 				if (no_collision)
 				{
 					edge_cost=0;
@@ -591,11 +592,20 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		{
 			replan_flag=true; // call the replan module
 		}
-		//replan_flag=false;
+
+
+		//------------------------ Replanning module ----------------------------------------------
+		
+		// Policy Iteration module: Policy Improvement and Policy evaluation 
+
 		if((rrg_data.B.size()>B_size)&& replan_flag)
 		{
 			cout<<"start replanning"<<endl;
-						
+			
+			// ------------------- policy Improvement module --------------------
+
+			// check for better parent 
+
 			while(true)
 			{
 				delta_J=-INF;
@@ -628,7 +638,6 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 						if(J>temp_cost)
 						{
 							J=temp_cost;
-							// xCurr_parent_id=xNeigh_id;
 							rrg_data.vertices[xCurr_id].parent_id=xNeigh_id;
 						}
 					}
@@ -646,13 +655,16 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				}
 
 				cout<<"delta_J:"<<delta_J<<endl;
-
 				
-				//cout<<"delta_J:"<<delta_J<<endl;
+				// if no change after rewiring, break
 				if(delta_J<=epsilon)
 				{
 					break;
 				}
+
+				//--------------------- Policy evaluation  module ----------------------------------
+
+
 				else
 				{
 					// find cost to come value to initial vertex
@@ -757,8 +769,6 @@ int main()
 	rrg_data.local_bias=0.1;
 	rrg_data.xInit_c2gvalue=INF;
 	rrg_data.vertices=new struct Vertex[MAX_ITER];
-
-	//alg.printParams(rrg_data);
 
 	rrg_data=PIRRTsharp(mpp_data,rrg_data,MAX_ITER);
 
