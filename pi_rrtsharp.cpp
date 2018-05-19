@@ -35,19 +35,6 @@ struct Region
 	std::vector<float> size;
 };
 
-// motion planning problem data
-struct MPP
-{
-	Region operating_region;
-	std::vector<float> xInit_state;
-	std::vector<float> xGoal_state;
-	std::vector<struct Region> obstacles;
-	int dim_state;
-	std::vector<float> v_min;
-	std::vector<float> v_max;
-	int num_obstacles;
-
-};
 
 // Vertex storing information a node in the graph
 struct Vertex
@@ -222,8 +209,28 @@ bool onObstacle(float *xState)
 }
 
 
-RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
+RRG PIRRTsharp(RRG rrg_data)
 {
+
+	// -------------------- Init and Goal state ---------------------------------------------
+
+	float xInit_state[DIM_STATE]={0,0};
+	float xGoal_state[DIM_STATE]={0,8};
+
+	
+	// ----------------------- Environment limits -------------------------------------------
+
+	float operating_region_center[DIM_STATE]={0,0};
+	float operating_region_size[DIM_STATE]={20,20};
+	
+	float v_min[DIM_STATE],v_max[DIM_STATE];
+	// environment limits
+	for(int i=0;i<DIM_STATE;i++)
+	{
+		v_min[i]=operating_region_center[i]-operating_region_size[i]/2.;
+		v_max[i]=operating_region_center[i]+operating_region_size[i]/2.;
+	}
+
 	//-----------------------------------Initialize RRG----------------------------------------
 	Vertex xGoal;
 	xGoal.parent_id=0;
@@ -232,18 +239,18 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	xGoal.h_value=0;
 	for(int j=0;j<DIM_STATE;j++)
 	{
-		xGoal.h_value=xGoal.h_value+pow(mpp_data.xInit_state[j]-mpp_data.xGoal_state[j],2);
+		xGoal.h_value=xGoal.h_value+pow(xInit_state[j]-xGoal_state[j],2);
 	}
 	xGoal.h_value=pow(xGoal.h_value,0.5);
 	xGoal.id=rrg_data.vertices_end;
 	rrg_data.vertices[rrg_data.vertices_end]=xGoal;
 	for(int i=0;i<DIM_STATE;i++)
 	{
-		rrg_data.states[i]=mpp_data.xGoal_state[i];
+		rrg_data.states[i]=xGoal_state[i];
 	}
 	rrg_data.vertices_end=rrg_data.vertices_end+1;
 
-	//----------- declare relevant vars --------------
+	//---------------------------------- declare relevant vars ---------------------------------
 	int Blist_size,xCurr_id;
 	float xRandom_state[DIM_STATE];
 	float edir[DIM_STATE];
@@ -263,11 +270,12 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	float xNew_state[DIM_STATE],xNearest_state[DIM_STATE],xNear_state[DIM_STATE];
 
 	
-	//-------------------- FLANN variables --------------------------------------
+	//----------------------------------- FLANN variables --------------------------------------
+
 	flann::Index<flann::L2<float>> *flann_ind;
 	flann::Matrix<float>data(new float[DIM_STATE],1,DIM_STATE);
-	data[0][0]=mpp_data.xGoal_state[0];
-	data[0][1]=mpp_data.xGoal_state[1];
+	data[0][0]=xGoal_state[0];
+	data[0][1]=xGoal_state[1];
 	flann_ind=new flann::Index<flann::L2<float>>(data,flann::KDTreeIndexParams(4));
 	flann_ind->buildIndex();
 	flann::Matrix<int> indices(new int[MAX_EDGES], 1,MAX_EDGES);
@@ -301,11 +309,12 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 	float obs_resolution=0.1;				// for obs checking 
 	float epsilon=0.000;					// DP convergence param
 
+
 	
 	//----------------------- Main Loop ----------------------------------------
+	
 	// Execute RRT# for MAX_ITER number of iterations 
-
-	for(int iter=0; iter<=max_iter; iter++)
+	for(int iter=0; iter<=MAX_ITER; iter++)
 	{
 		cout <<"*********iteration*********:"<<iter<<endl;
 
@@ -319,7 +328,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			for(i=0;i<DIM_STATE;i++)
 			{
 				urand = uni_dis(gen);
-				xRandom_state[i]=mpp_data.xInit_state[i]+2*urand;
+				xRandom_state[i]=xInit_state[i]+2*urand;
 			}
 		}
 
@@ -331,7 +340,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				for(i=0;i<DIM_STATE;i++)
 				{
 					urand = uni_dis(gen);
-					xRandom_state[i]=mpp_data.v_min.at(i)+(mpp_data.v_max.at(i)-mpp_data.v_min.at(i))*urand;
+					xRandom_state[i]=v_min[i]+(v_max[i]-v_min[i])*urand;
 				}
 				collision_check=onObstacle(xRandom_state);
 				if(!collision_check)
@@ -349,7 +358,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			dist =0;
 			for(i=0;i<DIM_STATE;i++)
 			{
-				dist=dist+(xRandom_state[i]-mpp_data.xInit_state[i])*(xRandom_state[i]-mpp_data.xInit_state[i]);
+				dist=dist+(xRandom_state[i]-xInit_state[i])*(xRandom_state[i]-xInit_state[i]);
 			}
 			dist=pow(dist,0.5);
 			if (dist<.5)
@@ -357,7 +366,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				/* If within small distance, make current state the init state*/
 				for(i=0;i<DIM_STATE;i++)
 				{
-					xRandom_state[i]=mpp_data.xInit_state[i];
+					xRandom_state[i]=xInit_state[i];
 				}
 			}
 		}
@@ -433,7 +442,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			edge_cost=0;
 			for(i=0;i<DIM_STATE;i++)
 			{
-				xNew.h_value = xNew.h_value + (xNew_state[i]-mpp_data.xInit_state[i])*(xNew_state[i]-mpp_data.xInit_state[i]);
+				xNew.h_value = xNew.h_value + (xNew_state[i]-xInit_state[i])*(xNew_state[i]-xInit_state[i]);
 				edge_cost = edge_cost + (xNew_state[i]-xNearest_state[i])*(xNew_state[i]-xNearest_state[i]);
 			}
 			xNew.h_value=pow(xNew.h_value,0.5);
@@ -542,7 +551,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 					bool equal=true;
 					for(i=0;i<DIM_STATE;i++)
 					{
-						if(xNew_state[i]!=mpp_data.xInit_state[i])
+						if(xNew_state[i]!=xInit_state[i])
 						{
 							equal=false;
 							break;
@@ -594,7 +603,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 		}
 
 
-		//------------------------ Replanning module ----------------------------------------------
+		//-------------------------------- Replanning module -------------------------------------------
 		
 		// Policy Iteration module: Policy Improvement and Policy evaluation 
 
@@ -741,27 +750,6 @@ int main()
 	clock_t t1,t2;
 	t1=clock();
 
-	MPP mpp_data;
-	mpp_data.dim_state=DIM_STATE;
-	mpp_data.xInit_state={0,0};
-	mpp_data.xGoal_state={0,8};
-	mpp_data.operating_region.center={0,0};
-	mpp_data.operating_region.size={20,20};
-	//mpp_data.obstacles=loadObstacles();
-	mpp_data.num_obstacles=mpp_data.obstacles.size();
-
-	float v_min,v_max;
-	// environment limits
-	for(int i=0;i<DIM_STATE;i++)
-	{
-		v_min=mpp_data.operating_region.center.at(i)-mpp_data.operating_region.size.at(i)/2.;
-		v_max=mpp_data.operating_region.center.at(i)+mpp_data.operating_region.size.at(i)/2.;
-		mpp_data.v_min.push_back(v_min);
-		mpp_data.v_max.push_back(v_max);
-	}
-
-	cout <<"no. of obstacles:"<< mpp_data.obstacles.size()<<endl;
-
 	RRG rrg_data;
 	rrg_data.xInit_id=0;
 	rrg_data.vertices_end=0;
@@ -770,7 +758,7 @@ int main()
 	rrg_data.xInit_c2gvalue=INF;
 	rrg_data.vertices=new struct Vertex[MAX_ITER];
 
-	rrg_data=PIRRTsharp(mpp_data,rrg_data,MAX_ITER);
+	rrg_data=PIRRTsharp(rrg_data);
 
 	t2=clock();
 	float process_time=float(t2)-float(t1);
