@@ -48,116 +48,15 @@ struct RRG
 	struct Vertex *rrg_vertices;
 	//std::vector<vec_float> rrg_states;
 	float rrg_states[MAX_ITER*DIM_STATE];
-	int xInit_id;
-	float xInit_c2gvalue;
-	float init_bias;
-	float local_bias;
-	int vertices_end;
-	vec_int xInit_list;
-	std::vector<int> B;
+	int rrg_xInit_id;
+	float rrg_xInit_c2gvalue;
+	float rrg_init_bias;
+	float rrg_local_bias;
+	int rrg_vertices_end;
+	vec_int rrg_xInit_list;
+	std::vector<int> rrg_B;
 	vec_int goal_path;
 };
-
-
-//functions to get and visualize the result/path
-// vec_states getPath(RRG rrg_data)
-// {
-// 	vec_states path;
-// 	float minc2g=INF;
-// 	int xState_id;
-// 	int xid;
-// 	cout<<"xinit size:"<<xInit_list.size()<<endl;
-// 	for(int i=0;i<xInit_list.size();i++)
-// 	{
-// 		xid=xInit_list.at(i);
-// 		cout<<"c2g init values:"<<rrg_vertices[xid].c2g_value<<endl;
-// 		if(rrg_vertices[xid].c2g_value<minc2g)		{
-// 			xState_id=xid;
-// 			minc2g=rrg_vertices[xid].c2g_value;
-// 		}
-// 	}
-
-// 	cout<<"min init val:"<<minc2g<<endl;
-// 	float xState[DIM_STATE];
-
-// 	while(xState_id!=0)
-// 	{
-// 		for(int i=0;i<DIM_STATE;i++)
-// 		{
-// 			xState[i]=rrg_states[xState_id*DIM_STATE+i];
-// 		}
-// 		vec_float vec_xState(xState,xState+DIM_STATE);
-// 		path.push_back(vec_xState);
-// 		xState_id=rrg_vertices[xState_id].parent_id;
-// 	}
-// 	for(int i=0;i<DIM_STATE;i++)
-// 	{
-// 		xState[i]=rrg_states[0*DIM_STATE+i];
-// 	}
-// 	vec_float vec_xState(xState,xState+DIM_STATE);
-// 	path.push_back(vec_xState);
-// 	return path;
-// }
-
-// void writeSolution(vec_states path,RRG rrg_data)
-// {
-// 	ofstream myfile;
-// 	myfile.open ("solution.txt");
-// 	for(int k=0;k<path.size();k++)
-// 	{
-// 		vec_float xState=path.at(k);
-// 		for(int i=0;i<DIM_STATE;i++)
-// 		{
-// 			if(i==DIM_STATE-1)
-// 			{
-// 				cout<<xState[i];
-// 				myfile<<xState[i];
-// 			}
-// 			else
-// 			{
-// 				cout<<xState[i]<<",";
-// 				myfile<<xState[i]<<",";
-// 			}
-// 		}
-// 		cout<<endl;
-// 		myfile<<endl;
-// 	}
-
-// 	myfile.close();
-// 	myfile.open ("rrg_states.txt");
-// 	float xState[DIM_STATE];
-// 	float xParent[DIM_STATE];
-// 	for(int k=0;k<vertices_end;k++)
-// 	{
-// 		for(int i=0;i<DIM_STATE;i++)
-// 		{
-// 			xState[i]=rrg_states[k*DIM_STATE+i];
-// 			myfile<<xState[i]<<",";
-// 		}
-// 		vec_float vec_xState(xState,xState+DIM_STATE);
-// 		//vec_float xState=rrg_states.at(k);
-// 		int xParent_id=rrg_vertices[k].parent_id;
-// 		for(int i=0;i<DIM_STATE;i++)
-// 		{
-// 			xParent[i]=rrg_states[xParent_id*DIM_STATE+i];
-// 			if(i==DIM_STATE-1)
-// 			{
-// 				myfile<<xParent[i];
-// 			}
-// 			else
-// 			{
-// 				myfile<<xParent[i]<<",";
-// 			}
-// 		}
-// 		myfile<<endl;
-// 		vec_float vec_xParent(xParent,xParent+DIM_STATE);
-// 		//vec_float xParent=rrg_states.at(xParent_id);
-		
-// 	}
-// 	myfile.close();
-// }
-
-
 
 // Check of the given point is on obstacle
 bool onObstacle(float *xState)
@@ -222,15 +121,14 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 	Vertex *rrg_vertices;
 	rrg_vertices=new struct Vertex[MAX_ITER+2];
 	float rrg_states[MAX_ITER*DIM_STATE+2];
-	int vertices_end=0;
-	int xInit_id=0;	
-	float init_bias=0.05;
-	float local_bias=0.1;
-	float xInit_c2gvalue=INF;
-	vec_int xInit_list;
-	std::vector<int> B;
+	int rrg_vertices_end=0;
+	int rrg_xInit_id=0;	
+	float rrg_init_bias=0.05;
+	float rrg_local_bias=0.1;
+	float rrg_xInit_c2gvalue=INF;
+	vec_int rrg_xInit_list;
+	std::vector<int> rrg_B;
 	vec_int goal_path;
-
 
 	//-----------------------------------Initialize RRG variables----------------------------------------
 
@@ -244,13 +142,13 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 		xGoal.h_value=xGoal.h_value+pow(xInit_state[j]-xGoal_state[j],2);
 	}
 	xGoal.h_value=pow(xGoal.h_value,0.5);
-	xGoal.id=vertices_end;
-	rrg_vertices[vertices_end]=xGoal;
+	xGoal.id=rrg_vertices_end;
+	rrg_vertices[rrg_vertices_end]=xGoal;
 	for(int i=0;i<DIM_STATE;i++)
 	{
 		rrg_states[i]=xGoal_state[i];
 	}
-	vertices_end=vertices_end+1;
+	rrg_vertices_end=rrg_vertices_end+1;
 
 	//---------------------------------- declare relevant vars ---------------------------------
 	int Blist_size,xCurr_id;
@@ -289,22 +187,24 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 	int *device_Blist,*xSucc_list;
 	float *device_delta_J;
 
-	d=DIM_STATE;
-
-	if(d==2)
+	if(DIM_STATE==2)
 	{
 		vball=3.1414;
 	}
-	if(d==3)
+	if(DIM_STATE==3)
 	{
 		vball=(4/3.)*3.1414;
+	}
+	if(DIM_STATE==6)
+	{
+		vball=pow(3.1414,3)/6.;
 	}
 
 	//define batch size to decide when to call replanning
 	bool replan_flag=false;
 	int batch_size=1;
 
-	//--------------------------- RRT parameters -----------------------------
+	//--------------------------- RRT parameters --------------------------------
 	float steer_length=1.;					// range or step size
 	float ball_radius=1.7*steer_length;		// radius for rewiring
 	float gamma=1000;						
@@ -313,19 +213,19 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 
 
 	
-	//----------------------- Main Loop ----------------------------------------
+	//----------------------- Main Loop ------------------------------------------
 	
 	// Execute RRT# for MAX_ITER number of iterations 
 	for(int iter=0; iter<=MAX_ITER; iter++)
 	{
 		cout <<"*********iteration*********:"<<iter<<endl;
 
-		B_size=B.size();
+		B_size=rrg_B.size();
 		
 		// ----------------------- random point generation ---------------------- //
 		
 		// Goal Bias with small probab
-		if ((urand<init_bias))
+		if ((urand<rrg_init_bias))
 		{
 			for(i=0;i<DIM_STATE;i++)
 			{
@@ -355,7 +255,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 		// -----------------------------------------------------------------------------//
 
 		//------------------------------- Extend Module --------------------------------//
-		if(xInit_id==0)
+		if(rrg_xInit_id==0)
 		{
 			dist =0;
 			for(i=0;i<DIM_STATE;i++)
@@ -383,7 +283,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 
   		if(no_neighbors==0)
   		{
-  			no_neighbors=flann_ind->knnSearch(query, indices, dists, std::min(vertices_end,2), flann::SearchParams(16));
+  			no_neighbors=flann_ind->knnSearch(query, indices, dists, std::min(rrg_vertices_end,2), flann::SearchParams(16));
 		}
 		//cout<<"no neighbors"<<no_neighbors<<endl;
   		float *np=flann_ind->getPoint(indices[0][0]);
@@ -438,7 +338,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 				}
 			}
 			
-			xNew.id=vertices_end;
+			xNew.id=rrg_vertices_end;
 			xNew.outgoing_edges_size=0;
 			xNew.h_value=0;
 			edge_cost=0;
@@ -533,13 +433,13 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 			if(xNew.outgoing_edges_size>0)
 			{
 				
-				rrg_vertices[vertices_end]=xNew;
+				rrg_vertices[rrg_vertices_end]=xNew;
 				
 				for(i=0;i<DIM_STATE;i++)
 				{
-					rrg_states[vertices_end*DIM_STATE+i]=xNew_state[i];
+					rrg_states[rrg_vertices_end*DIM_STATE+i]=xNew_state[i];
 				}
-				vertices_end=vertices_end+1;
+				rrg_vertices_end=rrg_vertices_end+1;
 				// add new point to flann index
 				flann::Matrix<float> newpoint(new float[DIM_STATE],1,DIM_STATE);
 				for(i=0;i<DIM_STATE;i++)
@@ -548,7 +448,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 				}
 				flann_ind->addPoints(newpoint,2);
 				
-				if(xInit_id==0)
+				if(rrg_xInit_id==0)
 				{
 					bool equal=true;
 					for(i=0;i<DIM_STATE;i++)
@@ -562,42 +462,45 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 					if(equal)
 					{
 						cout<<"************************ first solution found ******************:"<<iter<<endl;
-						xInit_id=xNew.id;
+						rrg_xInit_id=xNew.id;
 					}
 				}
 
-				if ((xNew.h_value<0.5)&& (xNew.c2g_value<xInit_c2gvalue))
+				if ((xNew.h_value<0.5)&& (xNew.c2g_value<rrg_xInit_c2gvalue))
 				{
-					xInit_c2gvalue=xNew.c2g_value;
-					xInit_list.push_back(xNew.id);
+					rrg_xInit_c2gvalue=xNew.c2g_value;
+					rrg_xInit_list.push_back(xNew.id);
 				}
 
 				f_value = rrg_vertices[xNew.parent_id].h_value+rrg_vertices[xNew.parent_id].c2g_value;
 
-				if(xInit_id==0)
+				if(rrg_xInit_id==0)
 				{
 					c2g_init=INF;
 				}
 				else
 				{
-					c2g_init=rrg_vertices[xInit_id].c2g_value;
+					c2g_init=rrg_vertices[rrg_xInit_id].c2g_value;
 				}
 				
 				// --- promising verteices included for PI procedures ---
 				if(f_value<c2g_init)
 				{
-					B.push_back(xNew.id);
+					rrg_B.push_back(xNew.id);
 				}				
 			}
 		}
 
 		/*ball radius calculations*/
-		n=vertices_end;
-		new_ball_radius=std::min(steer_length,(float)pow((gamma*log(n)/(n*vball)),(1/d)));
+		
+		new_ball_radius=pow( 2*(1+(1/DIM_STATE)) * (pow(v_max[0]-v_min[0],DIM_STATE)/vball) * (log(rrg_vertices_end)/rrg_vertices_end),1/(float)DIM_STATE );
+		//new_ball_radius=std::min(steer_length,(float)pow((gamma*log(n)/(n*vball)),(1/d)));
+		new_ball_radius=std::min(steer_length,new_ball_radius);
 		if(new_ball_radius<ball_radius)
 		{
 			ball_radius=new_ball_radius;
 		}
+		cout<<"ball_radius:"<<ball_radius<<endl;
 
 		if(iter%batch_size==0)
 		{
@@ -609,7 +512,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 		
 		// Policy Iteration module: Policy Improvement and Policy evaluation 
 
-		if((B.size()>B_size)&& replan_flag)
+		if((rrg_B.size()>B_size)&& replan_flag)
 		{
 			cout<<"start replanning"<<endl;
 			
@@ -621,9 +524,9 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 			{
 				delta_J=-INF;
 
-				for(int curr_vert=0;curr_vert<B.size();curr_vert++)
+				for(int curr_vert=0;curr_vert<rrg_B.size();curr_vert++)
 				{
-					xCurr_id=B[curr_vert];
+					xCurr_id=rrg_B[curr_vert];
 					xSucc_list=rrg_vertices[xCurr_id].outgoing_edges;
 					J=rrg_vertices[xCurr_id].c2g_value;
 
@@ -674,18 +577,16 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 				}
 
 				//--------------------- Policy evaluation  module ----------------------------------
-
-
 				else
 				{
 					// find cost to come value to initial vertex
-					if(xInit_id==0)
+					if(rrg_xInit_id==0)
 					{
 						J_init=INF;
 					}
 					else
 					{
-						xState_id=xInit_id;
+						xState_id=rrg_xInit_id;
 						J_init=0;
 						rrg_vertices[0].c2g_value=0.;
 						q1={xState_id};
@@ -705,13 +606,12 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 					}
 					goal_path=q1;
 		
-
 					B_list={0};
 					q1={0};
 					rrg_vertices[0].c2g_value=0;
 
 					// starting from the goal vertex, with c2g_value =0, propogate the edge cost outward
-					// to the children, prune the B list to promising rrg_vertices
+					// to the children, prune the rrg_B list to promising rrg_vertices
 					while(q1.size()>0)
 					{
 						xState_id=q1.front();
@@ -737,25 +637,24 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 							}
 						}
 					}
-					B = B_list;
+					rrg_B = B_list;
 				}
 			}
 		}
 		replan_flag=false;			
 	}
 
-
 	// ---------------------------  Find  the solution ------------------------------------
 
-	cout<<"\ntotal no. of vertices:"<<vertices_end<<endl;
+	cout<<"\ntotal no. of vertices:"<<rrg_vertices_end<<endl;
 
 	vec_states path;
 	float minc2g=INF;
 	int xid;
-	cout<<"xinit size:"<<xInit_list.size()<<endl;
-	for(i=0;i<xInit_list.size();i++)
+	cout<<"xinit size:"<<rrg_xInit_list.size()<<endl;
+	for(i=0;i<rrg_xInit_list.size();i++)
 	{
-		xid=xInit_list.at(i);
+		xid=rrg_xInit_list.at(i);
 		cout<<"c2g init values:"<<rrg_vertices[xid].c2g_value<<endl;
 		if(rrg_vertices[xid].c2g_value<minc2g)		
 		{
@@ -812,7 +711,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 	int xParent_id;
 
 
-	for(int k=0;k<vertices_end-1;k++)
+	for(int k=0;k<rrg_vertices_end-1;k++)
 	{	
 		for(i=0;i<DIM_STATE;i++)
 		{
