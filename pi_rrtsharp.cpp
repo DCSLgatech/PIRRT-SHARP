@@ -230,7 +230,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 			for(i=0;i<DIM_STATE;i++)
 			{
 				urand = uni_dis(gen);
-				xRandom_state[i]=xInit_state[i]+2*urand;
+				xRandom_state[i]=xInit_state[i]+1*urand;
 			}
 		}
 
@@ -705,7 +705,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 
 	cout<<"\nwriting rrg_states to file:"<<endl;	
 
-	myfile.open ("rrg_states.txt");
+	myfile.open ("states.txt");
 	// float xState[DIM_STATE];
 	float xParent[DIM_STATE];
 	int xParent_id;
@@ -744,7 +744,7 @@ int main()
 	t1=clock();
 
 	// -------------------- Init and Goal state ---------------------------------------------
-	float xInit_state[DIM_STATE]={0,0};
+	float xInit_state[DIM_STATE]={6,-8};
 	float xGoal_state[DIM_STATE]={0,8};
 
 	PIRRTsharp(xInit_state,xGoal_state);
