@@ -13,13 +13,11 @@
 using namespace std;
 using namespace flann;
 
-
 #define INF 99999999.00 	//define a 'large' number
 #define DIM_STATE 2 		//dimensions of problem
-#define MAX_ITER 40000 		// run the problem for # of iterations
+#define MAX_ITER 10000 		// run the problem for # of iterations
 #define MAX_EDGES 500 		//limit max connections for a vertex
 #define MAX_CHILDREN 500 	//limit max children for a vertex
-
 
 typedef std::vector<float> vec_float;
 typedef std::vector<int> vec_int;
@@ -28,7 +26,6 @@ typedef std::vector<vec_float> vec_states;
 std::random_device rd;  //Will be used to obtain a seed for the random number engine
 std::mt19937_64 gen(rd()); //Standard mersenne_twister_engine seeded with rd()
 std::uniform_real_distribution<> uni_dis(0,1);
-
 
 // Vertex storing information a node in the graph
 struct Vertex
@@ -46,50 +43,53 @@ struct Vertex
 // ------------- CUDA Kernels for policy improvement section -------------------
 
 // Among the current neighbhors, check for a better parent
-__global__ void cudaPolicyImprove(struct Vertex *device_vertices,int *device_Blist,float* device_states,float* device_delta_J)
+__global__ void cudaPolicyImprove(struct Vertex *device_vertices,int *device_Blist,float* device_states,float* device_delta_J,int B_size)
 {
 	int idx=threadIdx.x+blockDim.x*blockIdx.x;
-	int xCurr_id=device_Blist[idx];
-	float J=device_vertices[xCurr_id].c2g_value;
-	int xCurr_parent_id = device_vertices[xCurr_id].parent_id;
-	device_vertices[xCurr_id].old_parent_id=xCurr_parent_id;
-	int xNeigh_id;
-	int *xSucc_list;
-	xSucc_list=device_vertices[xCurr_id].outgoing_edges;
-	float xNeigh_state[DIM_STATE],xCurr_state[DIM_STATE];
-	float temp_cost,edge_cost;
-
-	for(int k=0;k<DIM_STATE;k++)
+	if(idx<B_size)
 	{
-		xCurr_state[k]=device_states[xCurr_id*DIM_STATE+k];
-	}
+		int xCurr_id=device_Blist[idx];
+		float J=device_vertices[xCurr_id].c2g_value;
+		int xCurr_parent_id = device_vertices[xCurr_id].parent_id;
+		device_vertices[xCurr_id].old_parent_id=xCurr_parent_id;
+		int xNeigh_id;
+		int *xSucc_list;
+		xSucc_list=device_vertices[xCurr_id].outgoing_edges;
+		float xNeigh_state[DIM_STATE],xCurr_state[DIM_STATE];
+		float temp_cost,edge_cost;
 
-	for(int i=0;i<device_vertices[xCurr_id].outgoing_edges_size;i++)
-	{
-		xNeigh_id=xSucc_list[i];
 		for(int k=0;k<DIM_STATE;k++)
 		{
-			xNeigh_state[k]=device_states[xNeigh_id*DIM_STATE+k];
+			xCurr_state[k]=device_states[xCurr_id*DIM_STATE+k];
 		}
-		edge_cost=0;
-		for(int k=0;k<DIM_STATE;k++)
+
+		for(int i=0;i<device_vertices[xCurr_id].outgoing_edges_size;i++)
 		{
-			edge_cost=edge_cost+(xNeigh_state[k]-xCurr_state[k])*(xNeigh_state[k]-xCurr_state[k]);
+			xNeigh_id=xSucc_list[i];
+			for(int k=0;k<DIM_STATE;k++)
+			{
+				xNeigh_state[k]=device_states[xNeigh_id*DIM_STATE+k];
+			}
+			edge_cost=0;
+			for(int k=0;k<DIM_STATE;k++)
+			{
+				edge_cost=edge_cost+(xNeigh_state[k]-xCurr_state[k])*(xNeigh_state[k]-xCurr_state[k]);
+			}
+			edge_cost=powf(edge_cost,0.5);
+			temp_cost=edge_cost+device_vertices[xNeigh_id].c2g_value;
+			if(J>temp_cost)
+			{
+				J=temp_cost;
+				xCurr_parent_id=xNeigh_id;
+				device_vertices[xCurr_id].parent_id=xNeigh_id;
+			}
 		}
-		edge_cost=powf(edge_cost,0.5);
-		temp_cost=edge_cost+device_vertices[xNeigh_id].c2g_value;
-		if(J>temp_cost)
-		{
-			J=temp_cost;
-			xCurr_parent_id=xNeigh_id;
-			device_vertices[xCurr_id].parent_id=xNeigh_id;
-		}
+		device_delta_J[idx]=fabsf(device_vertices[xCurr_id].c2g_value-J);
+		// if(device_delta_J[idx]>0.00001)
+		// {
+		// 	printf("idx:%d,xCurr_id:%d,delta_J:%f\n",idx,xCurr_id,device_delta_J[idx]);
+		// }
 	}
-	device_delta_J[idx]=fabsf(device_vertices[xCurr_id].c2g_value-J);
-	// if(device_delta_J[idx]>0.00001)
-	// {
-	// 	printf("idx:%d,xCurr_id:%d,delta_J:%f\n",idx,xCurr_id,device_delta_J[idx]);
-	// }
 }
 
 
@@ -557,7 +557,6 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 			const int VERTICES_BYTES=rrg_vertices_end*sizeof(struct Vertex);
 			cudaMalloc((void**) &device_vertices, VERTICES_BYTES);
 			cudaMalloc((void**) &device_states, STATES_BYTES);
-
 			//cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
 			cudaMemcpy(device_states, rrg_states, STATES_BYTES, cudaMemcpyHostToDevice);
 
@@ -578,10 +577,10 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 				// cudaMemcpy(device_states, rrg_data.gpu_states, STATES_BYTES, cudaMemcpyHostToDevice);
 			  cudaMemcpy(device_Blist, &rrg_B[0], BLIST_BYTES, cudaMemcpyHostToDevice);
 
-				nthreads=1;
-				nblocks=B_size;
+				nthreads=256;
+				nblocks=(B_size+nthreads-1);
 				// Search for better parents
-				cudaPolicyImprove<<<nblocks,nthreads>>>(device_vertices,device_Blist,device_states,device_delta_J);
+				cudaPolicyImprove<<<nblocks,nthreads>>>(device_vertices,device_Blist,device_states,device_delta_J,B_size);
 
 				cudaMemcpy(rrg_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
 				cudaMemcpy(host_delta_J, device_delta_J, DELTAJ_BYTES, cudaMemcpyDeviceToHost);
@@ -624,7 +623,6 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 						while(xState_id!=0)
 						{
 							xState_parent_id=rrg_vertices[xState_id].parent_id;
-							q1.push_back(xState_parent_id);
 							temp=0;
 							for(k=0;k<DIM_STATE;k++)
 							{
@@ -635,7 +633,6 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 							xState_id=xState_parent_id;
 						}
 					}
-					goal_path=q1;
 
 					B_list={0};
 					q1={0};
@@ -647,22 +644,18 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 					{
 						xState_id=q1.front();
 						q1.erase(q1.begin());
-						//xState=rrg_states.at(xState_id);
 						xSucc_list=rrg_vertices[xState_id].outgoing_edges;
 						inclusion_check=rrg_vertices[xState_id].h_value + rrg_vertices[xState_id].c2g_value < J_init;
 
 						for(i=0;i<rrg_vertices[xState_id].outgoing_edges_size;i++)
 						{
-							//cout<<"xState_id:"<<xState_id<<"xNeigh_id:"<<rrg_vertices[xState_id].outgoing_edges[i]<<endl;
 							xNeigh_id=xSucc_list[i];
 							if(rrg_vertices[xNeigh_id].parent_id==xState_id)
 							{
 								rrg_vertices[xNeigh_id].c2g_value=rrg_vertices[xState_id].edge_cost[i]+rrg_vertices[xState_id].c2g_value;
-
 								if(inclusion_check)
 								{
 									q1.push_back(xNeigh_id);
-									//cout<<"q1 push_back:"<<xState_children_id<<endl;
 									B_list.push_back(xNeigh_id);
 								}
 							}
