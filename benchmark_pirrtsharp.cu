@@ -15,7 +15,7 @@ using namespace flann;
 
 #define INF 99999999.0
 #define DIM_STATE 2
-#define MAX_ITER 20000
+#define MAX_ITER 40000
 #define MAX_EDGES 500 //limit max connections for a vertex
 #define MAX_CHILDREN 500 //limit max children for a vertex
 
@@ -324,7 +324,7 @@ __global__ void cudaPolicyImprove(struct Vertex *device_vertices,int *device_Bli
 		{
 			edge_cost=edge_cost+(xNeigh_state[k]-xCurr_state[k])*(xNeigh_state[k]-xCurr_state[k]);
 		}
-		edge_cost=pow(edge_cost,0.5);
+		edge_cost=powf(edge_cost,0.5);
 		temp_cost=edge_cost+device_vertices[xNeigh_id].c2g_value;
 		if(J>temp_cost)
 		{
@@ -333,7 +333,7 @@ __global__ void cudaPolicyImprove(struct Vertex *device_vertices,int *device_Bli
 			device_vertices[xCurr_id].parent_id=xNeigh_id;
 		}
 	}
-	device_delta_J[idx]=abs(device_vertices[xCurr_id].c2g_value-J);
+	device_delta_J[idx]=fabsf(device_vertices[xCurr_id].c2g_value-J);
 }
 
 // Check of the given point is on obstacle
@@ -813,7 +813,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			replan_flag=true; // call the replan module
 			//cout<<"******************* sart replanning *********************\n";
 		}
-		replan_flag=false;
+		//replan_flag=false;
 		if((rrg_data.B.size()>B_size)&& replan_flag)
 		{
 			B_size=rrg_data.B.size();
@@ -829,7 +829,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 			while(true)
 			{
 				//----- Initialize vars for cuda kernel -------
-				//cout<<"start replanning:"<<rrg_data.B.size()<<endl;
+				cout<<"blist size:"<<rrg_data.B.size()<<endl;
 				float *host_delta_J = new float[rrg_data.B.size()];
 				Blist_size=rrg_data.B.size();
 				//std::cout << "Bsize:" <<rrg_data.B.size()<< '\n';
@@ -867,7 +867,7 @@ RRG PIRRTsharp(MPP mpp_data,RRG rrg_data, int max_iter)
 				//t3=clock();
 				//process_time=float(t3)-float(t2);
 				//cout<<"replan time:"<<process_time<<endl;
-				//cout<<"delta_J:"<<delta_J<<endl;
+				cout<<"delta_J:"<<delta_J<<endl;
 				if(delta_J<=epsilon)
 				{
 					break;
