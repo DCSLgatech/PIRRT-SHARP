@@ -578,7 +578,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 			  cudaMemcpy(device_Blist, &rrg_B[0], BLIST_BYTES, cudaMemcpyHostToDevice);
 
 				nthreads=256;
-				nblocks=(B_size+nthreads-1);
+				nblocks=(B_size+nthreads-1)/nthreads;
 				// Search for better parents
 				cudaPolicyImprove<<<nblocks,nthreads>>>(device_vertices,device_Blist,device_states,device_delta_J,B_size);
 

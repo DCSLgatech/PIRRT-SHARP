@@ -15,7 +15,7 @@ using namespace flann;
 
 #define INF 99999999.00 	//define a 'large' number
 #define DIM_STATE 2 		//dimensions of problem
-#define MAX_ITER 40000 		// run the problem for # of iterations
+#define MAX_ITER 10000 		// run the problem for # of iterations
 #define MAX_EDGES 500 		//limit max connections for a vertex
 #define MAX_CHILDREN 500 	//limit max children for a vertex
 
@@ -191,7 +191,8 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 	float obs_resolution=0.1;				// for obs checking
 	float epsilon=0.000;					// DP convergence param
 
-
+	clock_t t1,t2;
+	float process_time;
 
 	//----------------------- Main Loop ------------------------------------------
 
@@ -584,7 +585,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 					B_list={0};
 					q1={0};
 					rrg_vertices[0].c2g_value=0;
-
+					t1=clock();
 					// starting from the goal vertex, with c2g_value =0, propogate the edge cost outward
 					// to the children, prune the rrg_B list to promising rrg_vertices
 					while(q1.size()>0)
@@ -612,6 +613,9 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 							}
 						}
 					}
+					t2=clock();
+					process_time=float(t2)-float(t1);
+					printf("PE time:%f\n",process_time );
 					rrg_B = B_list;
 				}
 			}

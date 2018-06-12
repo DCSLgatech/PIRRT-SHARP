@@ -10,6 +10,8 @@
 #include <flann/flann.hpp>
 #include <thrust/sort.h>
 
+//nvcc -arch=sm_35 -rdc=true '--std=c++11' dp_test.cu -lcudadevrt
+
 using namespace std;
 using namespace flann;
 
@@ -43,10 +45,10 @@ struct Vertex
 // ------------- CUDA Kernels for policy improvement section -------------------
 
 // Among the current neighbhors, check for a better parent
-__global__ void cudaPolicyImprove(struct Vertex *device_vertices,int *device_Blist,float* device_states,float* device_delta_J,int B_size)
+__global__ void cudaPolicyImprove(struct Vertex *device_vertices,int *device_Blist,float* device_states,float* device_delta_J,int *B_size)
 {
 	int idx=threadIdx.x+blockDim.x*blockIdx.x;
-	if(idx<B_size)
+	if(idx<*B_size)
 	{
 		int xCurr_id=device_Blist[idx];
 		float J=device_vertices[xCurr_id].c2g_value;
@@ -58,24 +60,25 @@ __global__ void cudaPolicyImprove(struct Vertex *device_vertices,int *device_Bli
 		float xNeigh_state[DIM_STATE],xCurr_state[DIM_STATE];
 		float temp_cost,edge_cost;
 
-		for(int k=0;k<DIM_STATE;k++)
-		{
-			xCurr_state[k]=device_states[xCurr_id*DIM_STATE+k];
-		}
+		// for(int k=0;k<DIM_STATE;k++)
+		// {
+		// 	xCurr_state[k]=device_states[xCurr_id*DIM_STATE+k];
+		// }
 
 		for(int i=0;i<device_vertices[xCurr_id].outgoing_edges_size;i++)
 		{
 			xNeigh_id=xSucc_list[i];
-			for(int k=0;k<DIM_STATE;k++)
-			{
-				xNeigh_state[k]=device_states[xNeigh_id*DIM_STATE+k];
-			}
-			edge_cost=0;
-			for(int k=0;k<DIM_STATE;k++)
-			{
-				edge_cost=edge_cost+(xNeigh_state[k]-xCurr_state[k])*(xNeigh_state[k]-xCurr_state[k]);
-			}
-			edge_cost=powf(edge_cost,0.5);
+			// for(int k=0;k<DIM_STATE;k++)
+			// {
+			// 	xNeigh_state[k]=device_states[xNeigh_id*DIM_STATE+k];
+			// }
+			// edge_cost=0;
+			// for(int k=0;k<DIM_STATE;k++)
+			// {
+			// 	edge_cost=edge_cost+(xNeigh_state[k]-xCurr_state[k])*(xNeigh_state[k]-xCurr_state[k]);
+			// }
+			// edge_cost=powf(edge_cost,0.5);
+			edge_cost=device_vertices[xCurr_id].edge_cost[i];
 			temp_cost=edge_cost+device_vertices[xNeigh_id].c2g_value;
 			if(J>temp_cost)
 			{
@@ -92,7 +95,137 @@ __global__ void cudaPolicyImprove(struct Vertex *device_vertices,int *device_Bli
 	}
 }
 
+__global__ void cudaReplan(struct Vertex *device_vertices,int *device_Blist,float* device_states,float* device_delta_J,int *device_B_end,int rrg_xInit_id)
+{
+	int nthreads=256;
+	int nblocks;
+	float delta_J;
+	float epsilon=0.0001f;
+	int xState_id,xState_parent_id,k,i,q1_front,q1_back,xNeigh_id;
+	float J_init,temp,process_time;
+	int *xSucc_list,*q1_arr;
+	bool inclusion_check;
 
+	clock_t t1,t2;
+
+	while(true)
+	{
+		//----- Initialize vars for cuda PI kernel -------
+		nthreads=256;
+		nblocks=(*device_B_end+nthreads-1)/nthreads;
+
+		t1=clock();
+		// Search for better parents
+		cudaPolicyImprove<<<nblocks,nthreads>>>(device_vertices,device_Blist,device_states,device_delta_J,device_B_end);
+		cudaDeviceSynchronize();
+
+		t2=clock();
+		process_time=float(t2)-float(t1);
+		printf("PI time:%f\n",process_time );
+		//thrust::sort(device_delta_J,device_delta_J+*device_B_end);
+
+		if(*device_B_end>MAX_ITER)
+		{
+			printf("device_B_end>MAX_ITER:abort\n");
+			break;
+		}
+
+		delta_J = 0.0f;
+		for(k=0;k<*device_B_end;k++)
+		{
+			if(delta_J<device_delta_J[k])
+			{
+				delta_J=device_delta_J[k];
+			}
+		}
+		printf("delta_J:%f\n",delta_J );
+
+		// if no change after rewiring, break
+		if(delta_J<=epsilon)
+		{
+			break;
+		}
+
+		//--------------------- Policy evaluation  module ----------------------------------
+		else
+		{
+			t1=clock();
+			// find cost to come value to initial vertex
+			if(rrg_xInit_id==0)
+			{
+				J_init=INF;
+			}
+			else
+			{
+				xState_id=rrg_xInit_id;
+				J_init=00.0f;
+				device_vertices[0].c2g_value=0.f;
+				while(xState_id!=0)
+				{
+					xState_parent_id=device_vertices[xState_id].parent_id;
+					temp=0;
+					for(k=0;k<DIM_STATE;k++)
+					{
+						temp=temp + pow(device_states[xState_id*DIM_STATE+k]-device_states[xState_parent_id*DIM_STATE+k],2);
+					}
+					temp=pow(temp,0.5f);
+					J_init=J_init+temp;
+					xState_id=xState_parent_id;
+				}
+			}
+			t2=clock();
+			process_time=float(t2)-float(t1);
+			printf("J_init time:%f\n",process_time );
+
+			device_vertices[0].c2g_value=0.f;
+
+			//int q1_arr[2*(*device_B_end)];
+			q1_arr=(int *)malloc((*device_B_end)*sizeof(int));
+			q1_front=0;
+			q1_back=0;
+
+			q1_arr[0]=0;
+			q1_back++;
+
+			device_Blist[0]=0;
+			*device_B_end=1;
+
+			t1=clock();
+
+			// starting from the goal vertex, with c2g_value =0, propogate the edge cost outward
+			// to the children, prune the rrg_B list to promising rrg_vertices
+			while(q1_front<q1_back)
+			{
+				xState_id=q1_arr[q1_front];
+				q1_front++;
+				xSucc_list=device_vertices[xState_id].outgoing_edges;
+				inclusion_check=device_vertices[xState_id].h_value + device_vertices[xState_id].c2g_value < J_init;
+
+				for(i=0;i<device_vertices[xState_id].outgoing_edges_size;i++)
+				{
+					xNeigh_id=xSucc_list[i];
+					if(device_vertices[xNeigh_id].parent_id==xState_id)
+					{
+						device_vertices[xNeigh_id].c2g_value=device_vertices[xState_id].edge_cost[i]+device_vertices[xState_id].c2g_value;
+						if(inclusion_check)
+						{
+							q1_arr[q1_back]=xNeigh_id;
+							q1_back++;
+							device_Blist[*device_B_end]=xNeigh_id;
+							*device_B_end=*device_B_end+1;
+						}
+					}
+				}
+			}
+			free(q1_arr);
+
+			t2=clock();
+			process_time=float(t2)-float(t1);
+			printf("PE time:%f\n",process_time );
+		}
+
+	}
+}
 
 
 
@@ -227,6 +360,20 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 	float *device_states;
 	int *device_Blist;
 	float *device_delta_J;
+	int *device_B_end;
+
+	const int STATES_BYTES=(MAX_ITER*DIM_STATE+2)*sizeof(float);
+	const int VERTICES_BYTES=(MAX_ITER+2)*sizeof(struct Vertex);
+	const int BLIST_WHOLE_BYTES=(MAX_ITER+2)*sizeof(int);
+	const int DELTAJ_BYTES=(MAX_ITER+2)*sizeof(float);
+
+	cudaMalloc((void**) &device_vertices, VERTICES_BYTES);
+	cudaMalloc((void**) &device_states, STATES_BYTES);
+	cudaMalloc((void**) &device_Blist, BLIST_WHOLE_BYTES);
+	cudaMalloc((void**) &device_delta_J, BLIST_WHOLE_BYTES);
+	cudaMalloc((void**) &device_B_end, sizeof(int));
+
+	clock_t t1,t2;
 
 	if(DIM_STATE==2)
 	{
@@ -252,8 +399,6 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 	float obs_resolution=0.1;				// for obs checking
 	float epsilon=0.00001;					// DP convergence param
 
-
-
 	//----------------------- Main Loop ------------------------------------------
 
 	// Execute RRT# for MAX_ITER number of iterations
@@ -262,9 +407,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 		cout <<"*********iteration*********:"<<iter<<endl;
 
 		B_size=rrg_B_end;
-
 		// ----------------------- random point generation ---------------------- //
-
 		// Goal Bias with small probab
 		if ((urand<rrg_init_bias))
 		{
@@ -274,7 +417,6 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 				xRandom_state[i]=xInit_state[i]+1*urand;
 			}
 		}
-
 		// else randomly generate a point
 		else
 		{
@@ -554,132 +696,44 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 
 		if((rrg_B_end>B_size)&& replan_flag)
 		{
+			t1=clock();
+
 			cout<<"start replanning"<<endl;
-			// ------------------- policy Improvement module --------------------
+			B_size=rrg_B_end;
+			cout<<"blist size:"<<B_size<<endl;
+
 			const int STATES_BYTES=rrg_vertices_end*DIM_STATE*sizeof(float);
 			const int VERTICES_BYTES=rrg_vertices_end*sizeof(struct Vertex);
-			cudaMalloc((void**) &device_vertices, VERTICES_BYTES);
-			cudaMalloc((void**) &device_states, STATES_BYTES);
-			//cudaMemcpy(device_vertices, rrg_data.gpu_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
+			const int BLIST_BYTES=B_size*sizeof(int);
+			const int DELTAJ_BYTES=B_size*sizeof(float);
+
 			cudaMemcpy(device_states, rrg_states, STATES_BYTES, cudaMemcpyHostToDevice);
+			cudaMemcpy(device_vertices, rrg_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
+			cudaMemcpy(device_Blist, rrg_B, BLIST_BYTES, cudaMemcpyHostToDevice);
+			cudaMemcpy(device_B_end, &B_size, sizeof(int), cudaMemcpyHostToDevice);
 
-			// check for better parent
-			while(true)
-			{
-				//----- Initialize vars for cuda kernel -------
-				B_size=rrg_B_end;
-				cout<<"blist size:"<<B_size<<endl;
-				float *host_delta_J = new float[B_size];
+			t2=clock();
+			float process_time=float(t2)-float(t1);
+			cout<<"memcpy time:"<<process_time<<endl;
 
-				const int BLIST_BYTES=B_size*sizeof(int);
-				const int DELTAJ_BYTES=B_size*sizeof(float);
-			  cudaMalloc((void**) &device_Blist, BLIST_BYTES);
-				cudaMalloc((void**) &device_delta_J, DELTAJ_BYTES);
+			cudaReplan<<<1,1>>>(device_vertices,device_Blist,device_states,device_delta_J,device_B_end,rrg_xInit_id);
 
-				cudaMemcpy(device_vertices, rrg_vertices, VERTICES_BYTES, cudaMemcpyHostToDevice);
-			  cudaMemcpy(device_Blist, rrg_B, BLIST_BYTES, cudaMemcpyHostToDevice);
+			cudaMemcpy(rrg_states,device_states, STATES_BYTES, cudaMemcpyDeviceToHost);
+			t1=clock();
+			process_time=float(t1)-float(t2);
+			cout<<"kernel time:"<<process_time<<endl;
+			cudaMemcpy(rrg_vertices,device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
+			cudaMemcpy(rrg_B,device_Blist, BLIST_BYTES, cudaMemcpyDeviceToHost);
+			cudaMemcpy(&rrg_B_end,device_B_end, sizeof(int), cudaMemcpyDeviceToHost);
 
-				nthreads=256;
-				nblocks=(B_size+nthreads-1);
-				// Search for better parents
-				cudaPolicyImprove<<<nblocks,nthreads>>>(device_vertices,device_Blist,device_states,device_delta_J,B_size);
-
-				cudaMemcpy(rrg_vertices, device_vertices, VERTICES_BYTES, cudaMemcpyDeviceToHost);
-				cudaMemcpy(host_delta_J, device_delta_J, DELTAJ_BYTES, cudaMemcpyDeviceToHost);
-				cudaFree(device_Blist);
-				cudaFree(device_delta_J);
-
-				thrust::sort(host_delta_J,host_delta_J+B_size);
-
-				if(Blist_size>MAX_ITER)
-				{
-					std::cout << "some error abort" << '\n';
-					break;
-				}
-
-				delta_J = host_delta_J[B_size-1];
-				cout<<"delta_J:"<<delta_J<<endl;
-
-				delete [] host_delta_J;
-
-				// if no change after rewiring, break
-				if(delta_J<=epsilon)
-				{
-					break;
-				}
-
-				//--------------------- Policy evaluation  module ----------------------------------
-				else
-				{
-					// find cost to come value to initial vertex
-					if(rrg_xInit_id==0)
-					{
-						J_init=INF;
-					}
-					else
-					{
-						xState_id=rrg_xInit_id;
-						J_init=0;
-						rrg_vertices[0].c2g_value=0.;
-						q1={xState_id};
-						while(xState_id!=0)
-						{
-							xState_parent_id=rrg_vertices[xState_id].parent_id;
-							temp=0;
-							for(k=0;k<DIM_STATE;k++)
-							{
-								temp=temp + pow(rrg_states[xState_id*DIM_STATE+k]-rrg_states[xState_parent_id*DIM_STATE+k],2);
-							}
-							temp=pow(temp,0.5);
-							J_init=J_init+temp;
-							xState_id=xState_parent_id;
-						}
-					}
-
-					rrg_vertices[0].c2g_value=0;
-
-					int q1_arr[2*B_size];
-					int q1_front=0;
-					int q1_back=0;
-
-					q1_arr[0]=0;
-					q1_back++;
-
-					rrg_B[0]=0;
-					rrg_B_end=1;
-
-					// starting from the goal vertex, with c2g_value =0, propogate the edge cost outward
-					// to the children, prune the rrg_B list to promising rrg_vertices
-					while(q1_front<q1_back)
-					{
-						xState_id=q1_arr[q1_front];
-						q1_front++;
-						xSucc_list=rrg_vertices[xState_id].outgoing_edges;
-						inclusion_check=rrg_vertices[xState_id].h_value + rrg_vertices[xState_id].c2g_value < J_init;
-
-						for(i=0;i<rrg_vertices[xState_id].outgoing_edges_size;i++)
-						{
-							xNeigh_id=xSucc_list[i];
-							if(rrg_vertices[xNeigh_id].parent_id==xState_id)
-							{
-								rrg_vertices[xNeigh_id].c2g_value=rrg_vertices[xState_id].edge_cost[i]+rrg_vertices[xState_id].c2g_value;
-								if(inclusion_check)
-								{
-									q1_arr[q1_back]=xNeigh_id;
-									q1_back++;
-									rrg_B[rrg_B_end]=xNeigh_id;
-									rrg_B_end++;
-								}
-							}
-						}
-					}
-				}
-			}
-			cudaFree(device_vertices);
-			cudaFree(device_states);
 		}
 		replan_flag=false;
 	}
+
+	cudaFree(device_vertices);
+	cudaFree(device_states);
+	cudaFree(device_Blist);
+	cudaFree(device_B_end);
 
 	// planner fail condition: if goal node is not present in the Graph
 	if(rrg_xInit_id==0)
@@ -747,37 +801,37 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 
 	// ---------------------------  Write the solution to file ----------------------------------
 
-	cout<<"\nwriting rrg_states to file:"<<endl;
-
-	myfile.open ("states.txt");
-	// float xState[DIM_STATE];
-	float xParent[DIM_STATE];
-	int xParent_id;
-
-
-	for(int k=0;k<rrg_vertices_end-1;k++)
-	{
-		for(i=0;i<DIM_STATE;i++)
-		{
-			xState[i]=rrg_states[k*DIM_STATE+i];
-			myfile<<xState[i]<<",";
-		}
-		xParent_id=rrg_vertices[k].parent_id;
-		for(int i=0;i<DIM_STATE;i++)
-		{
-			xParent[i]=rrg_states[xParent_id*DIM_STATE+i];
-			if(i==DIM_STATE-1)
-			{
-				myfile<<xParent[i];
-			}
-			else
-			{
-				myfile<<xParent[i]<<",";
-			}
-		}
-		myfile<<endl;
-	}
-	myfile.close();
+	// cout<<"\nwriting rrg_states to file:"<<endl;
+  //
+	// myfile.open ("states.txt");
+	// // float xState[DIM_STATE];
+	// float xParent[DIM_STATE];
+	// int xParent_id;
+  //
+  //
+	// for(int k=0;k<rrg_vertices_end-1;k++)
+	// {
+	// 	for(i=0;i<DIM_STATE;i++)
+	// 	{
+	// 		xState[i]=rrg_states[k*DIM_STATE+i];
+	// 		myfile<<xState[i]<<",";
+	// 	}
+	// 	xParent_id=rrg_vertices[k].parent_id;
+	// 	for(int i=0;i<DIM_STATE;i++)
+	// 	{
+	// 		xParent[i]=rrg_states[xParent_id*DIM_STATE+i];
+	// 		if(i==DIM_STATE-1)
+	// 		{
+	// 			myfile<<xParent[i];
+	// 		}
+	// 		else
+	// 		{
+	// 			myfile<<xParent[i]<<",";
+	// 		}
+	// 	}
+	// 	myfile<<endl;
+	// }
+	// myfile.close();
 	//return(rrg_data);
 }
 
