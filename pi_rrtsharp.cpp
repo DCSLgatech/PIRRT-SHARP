@@ -15,7 +15,7 @@ using namespace flann;
 
 #define INF 99999999.00 	//define a 'large' number
 #define DIM_STATE 2 		//dimensions of problem
-#define MAX_ITER 10000 		// run the problem for # of iterations
+#define MAX_ITER 1000 		// run the problem for # of iterations
 #define MAX_EDGES 500 		//limit max connections for a vertex
 #define MAX_CHILDREN 500 	//limit max children for a vertex
 
@@ -107,7 +107,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 	float rrg_states[MAX_ITER*DIM_STATE+2];
 	int rrg_vertices_end=0;
 	int rrg_xInit_id=0;
-	float rrg_init_bias=0.05;
+	float rrg_init_bias=0.1;
 	float rrg_local_bias=0.1;
 	float rrg_xInit_c2gvalue=INF;
 	vec_int rrg_xInit_list;
@@ -145,6 +145,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 	float urand,x_min,x_max,dist,temp_cost,f_value,c2g_init,vball,d,new_ball_radius,kmul,edge_cost;
 	bool collision_check,inclusion_check;
 	int *xSucc_list;
+	std::vector<int>::iterator it;
 	Vertex xNew;
 
 	float delta_J,J_init,temp,J,J_old;
@@ -259,14 +260,10 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
   	{
   		query[0][i]=xRandom_state[i];
   	}
+  	//no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(16));
 
-  	no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(16));
+		flann_ind->knnSearch(query, indices, dists, 1, flann::SearchParams(16));
 
-  	if(no_neighbors==0)
-  	{
-  		no_neighbors=flann_ind->knnSearch(query, indices, dists, std::min(rrg_vertices_end,2), flann::SearchParams(16));
-		}
-		//cout<<"no neighbors"<<no_neighbors<<endl;
   	float *np=flann_ind->getPoint(indices[0][0]);
   	//std::cout << "xnearest flann "<<indices[0][0]<<":"<<*np<<","<<*(np+1)<<endl;
 		xNearest_id=indices[0][0];
@@ -309,6 +306,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 				for(i=0;i<DIM_STATE;i++)
 				{
 					xNew_state[i]=xRandom_state[i];
+					query[0][i]=xNew_state[i];
 				}
 			}
 			else
@@ -316,6 +314,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 				for(i=0;i<DIM_STATE;i++)
 				{
 					xNew_state[i]=steer_length*edir[i]+xNearest_state[i];
+					query[0][i]=xNew_state[i];
 				}
 			}
 
@@ -345,6 +344,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 			}
 
 			//--------------- neighbor check ---------------------
+			no_neighbors=flann_ind->radiusSearch(query, indices, dists, ball_radius*ball_radius, flann::SearchParams(16));
 			for (k=1;k<no_neighbors;k++)
 			{
 				//cout<<"k:"<<k<<"no_neighbors:"<<no_neighbors<<endl;
@@ -496,6 +496,7 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 			cout<<"start replanning"<<endl;
 			// ------------------- policy Improvement module --------------------
 			// check for better parent
+			J_init=rrg_vertices[rrg_xInit_id].c2g_value;
 			while(true)
 			{
 				delta_J=-INF;
@@ -510,25 +511,27 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 					{
 						xCurr_state[k]=rrg_states[xCurr_id*DIM_STATE+k];
 					}
-					// cout<<"chosing vert"<<endl;
 					for(i=0;i<rrg_vertices[xCurr_id].outgoing_edges_size;i++)
 					{
 						xNeigh_id=xSucc_list[i];
-						for(k=0;k<DIM_STATE;k++)
+						if(rrg_vertices[xNeigh_id].c2g_value+rrg_vertices[xNeigh_id].h_value<J_init)
 						{
-							xNeigh_state[k]=rrg_states[xNeigh_id*DIM_STATE+k];
-						}
-						edge_cost=0;
-						for(k=0;k<DIM_STATE;k++)
-						{
-							edge_cost=edge_cost+(xNeigh_state[k]-xCurr_state[k])*(xNeigh_state[k]-xCurr_state[k]);
-						}
-						edge_cost=pow(edge_cost,0.5);
-						temp_cost=edge_cost+rrg_vertices[xNeigh_id].c2g_value;
-						if(J>temp_cost)
-						{
-							J=temp_cost;
-							rrg_vertices[xCurr_id].parent_id=xNeigh_id;
+							for(k=0;k<DIM_STATE;k++)
+							{
+								xNeigh_state[k]=rrg_states[xNeigh_id*DIM_STATE+k];
+							}
+							edge_cost=0;
+							for(k=0;k<DIM_STATE;k++)
+							{
+								edge_cost=edge_cost+(xNeigh_state[k]-xCurr_state[k])*(xNeigh_state[k]-xCurr_state[k]);
+							}
+							edge_cost=pow(edge_cost,0.5);
+							temp_cost=edge_cost+rrg_vertices[xNeigh_id].c2g_value;
+							if(J>temp_cost)
+							{
+								J=temp_cost;
+								rrg_vertices[xCurr_id].parent_id=xNeigh_id;
+							}
 						}
 					}
 					if(abs(rrg_vertices[xCurr_id].c2g_value-J)>delta_J)
@@ -592,30 +595,27 @@ void PIRRTsharp(float *xInit_state,float *xGoal_state)
 					{
 						xState_id=q1.front();
 						q1.erase(q1.begin());
-						//xState=rrg_states.at(xState_id);
 						xSucc_list=rrg_vertices[xState_id].outgoing_edges;
-						inclusion_check=rrg_vertices[xState_id].h_value + rrg_vertices[xState_id].c2g_value < J_init;
+						//inclusion_check=rrg_vertices[xState_id].h_value + rrg_vertices[xState_id].c2g_value < J_init;
 
-						for(i=0;i<rrg_vertices[xState_id].outgoing_edges_size;i++)
+						if(rrg_vertices[xState_id].h_value + rrg_vertices[xState_id].c2g_value <= J_init)
 						{
-							//cout<<"xState_id:"<<xState_id<<"xNeigh_id:"<<rrg_vertices[xState_id].outgoing_edges[i]<<endl;
-							xNeigh_id=xSucc_list[i];
-							if(rrg_vertices[xNeigh_id].parent_id==xState_id)
+							for(i=0;i<rrg_vertices[xState_id].outgoing_edges_size;i++)
 							{
-								rrg_vertices[xNeigh_id].c2g_value=rrg_vertices[xState_id].edge_cost[i]+rrg_vertices[xState_id].c2g_value;
-
-								if(inclusion_check)
+								xNeigh_id=xSucc_list[i];
+								if(rrg_vertices[xNeigh_id].parent_id==xState_id)
+								{
+									rrg_vertices[xNeigh_id].c2g_value=rrg_vertices[xState_id].edge_cost[i]+rrg_vertices[xState_id].c2g_value;
+								}
+								it=find(B_list.begin(),B_list.end(),xNeigh_id);
+								if(it==B_list.end())
 								{
 									q1.push_back(xNeigh_id);
-									//cout<<"q1 push_back:"<<xState_children_id<<endl;
 									B_list.push_back(xNeigh_id);
 								}
 							}
 						}
 					}
-					t2=clock();
-					process_time=float(t2)-float(t1);
-					printf("PE time:%f\n",process_time );
 					rrg_B = B_list;
 				}
 			}
